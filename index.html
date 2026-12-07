@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>KENDO FIGHT — Đấu kiếm Nhật</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="game" width="960" height="540"></canvas>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div class="fighter-card left">
+        <div class="fc-name"><span id="p1-name">Bạn</span> <span id="p1-rank" class="rank">9 Kyu</span></div>
+        <div class="ippon-circles"><span class="circle" id="p1-c0"></span><span class="circle" id="p1-c1"></span></div>
+        <div class="bar"><i id="p1-sta" class="sta"></i><label>Thể lực</label></div>
+        <div class="bar"><i id="p1-com" class="com"></i><label>Thế thủ</label></div>
+        <div class="bar"><i id="p1-sem" class="sem"></i><label>Seme 攻め</label></div>
+      </div>
+      <div id="center-hud">
+        <div id="timer">3:00</div>
+        <div id="mode-label">Friendly</div>
+        <div id="maai">
+          <div id="maai-track">
+            <div class="maai-zone z-toma"></div>
+            <div class="maai-zone z-issoku"></div>
+            <div class="maai-zone z-chika"></div>
+            <div id="maai-marker"></div>
+          </div>
+          <div id="maai-label">Issoku-itto-no-maai 一足一刀の間合い</div>
+        </div>
+      </div>
+      <div class="fighter-card right">
+        <div class="fc-name"><span id="p2-rank" class="rank">9 Kyu</span> <span id="p2-name">Black Dragon</span></div>
+        <div class="ippon-circles"><span class="circle" id="p2-c0"></span><span class="circle" id="p2-c1"></span></div>
+        <div class="bar"><i id="p2-sta" class="sta"></i><label>Thể lực</label></div>
+        <div class="bar"><i id="p2-com" class="com"></i><label>Thế thủ</label></div>
+        <div class="bar"><i id="p2-sem" class="sem"></i><label>Seme 攻め</label></div>
+      </div>
+    </div>
+
+    <div id="banner" class="hidden"><div id="banner-main"></div><div id="banner-sub"></div></div>
+    <div id="fight-hint">Giữ <b>Seme</b> rồi ấn <b>Men / Kote / Do</b> = đòn giả (Feint!) — dụ đối thủ đỡ nhầm chỗ</div>
+
+    <!-- MENU -->
+    <div id="menu" class="overlay">
+      <div class="panel">
+        <h1 class="title">KENDO <span>FIGHT</span></h1>
+        <div class="subtitle">剣道 · Đấu kiếm Nhật — Ippon Shōbu</div>
+        <div class="menu-rank">Hạng của bạn: <b id="menu-rank">9 Kyu</b> <span id="menu-wins"></span></div>
+        <div class="menu-btns">
+          <button id="btn-mode-friendly" class="menu-btn primary">Đấu Friendly — leo hạng</button>
+          <button id="btn-mode-training" class="menu-btn">Tập luyện (Training)</button>
+          <button id="btn-mode-2p" class="menu-btn">2 người chơi (2P local)</button>
+          <button id="btn-rules" class="menu-btn ghost">Luật chơi &amp; cách đánh</button>
+        </div>
+        <div class="menu-foot">Sanbon-shobu · 2 ippon thắng · Encho khi hòa · Luật FIK 2023<br>
+        <span class="small">Phím: A/D di chuyển · J Men · K Kote · L Do · U Tsuki · Space Parry · giữ S Seme · C Kamae · H Kiai</span></div>
+      </div>
+    </div>
+
+    <!-- RULES -->
+    <div id="rules" class="overlay hidden">
+      <div class="panel scroll">
+        <h2>Luật chơi &amp; cách đánh</h2>
+        <div class="rules-body">
+          <h3>Luật trận đấu (FIK — Regulations of Kendo Shiai and Shinpan, 2023)</h3>
+          <p><b>Sanbon-shobu 三本勝負:</b> ai ghi <b>2 ippon</b> trước thì thắng. Hết 3 phút mà một bên có 1 ippon thì bên đó thắng. Hòa → <b>encho 延長</b> (hiệp phụ sudden-death, ippon đầu tiên thắng). Hết encho vẫn hòa → <b>hantei 判定</b>: trọng tài xử thắng theo thế trận (game tính theo thể lực + thế thủ + seme).</p>
+          <p><b>Đòn hợp lệ (yuko-datotsu 有効打突):</b> chỉ 4 mục tiêu — <b>Men 面</b> (đầu), <b>Kote 小手</b> (cổ tay), <b>Do 胴</b> (hông), <b>Tsuki 突き</b> (đâm họng). Đòn phải đúng tầm, đúng tư thế, có kiai, và có zanshin (残心 — giữ thế sau đòn). Đánh đồng thời với đối thủ (<b>ai-uchi 相打ち</b>) thì không ai được điểm.</p>
+          <p><b>Hansoku 反則 — jogai 場外:</b> bước hẳn ra ngoài biên sân = 1 lỗi. Lỗi lần 2 = đối thủ được 1 ippon.</p>
+          <h3>Maai 間合い — khoảng cách</h3>
+          <p><b>Toma 遠間</b> (xa): đánh không tới — đòn hụt (whiff) và bị hở, đối thủ sẽ trừng phạt. <b>Issoku-itto-no-maai 一足一刀の間合い</b> (một bước là tới): tầm đánh chuẩn. <b>Chika-ma 近間</b> (sát nhau, tsuba-zeriai 鍔ぜり合い): chỉ đòn nhanh và Tsuki hiệu quả.</p>
+          <h3>Các nút</h3>
+          <ul>
+            <li><b>◀ ▶ Tiến / Lùi</b> (A / D hoặc ← / →): quản lý maai. <b>Nhấn đúp tiến = fumikomi 踏み込み</b> (lao tới, đòn tiếp theo xa hơn và nhanh hơn).</li>
+            <li><b>Men 面 (J)</b>: đánh đầu. Đòn cơ bản, tỉ lệ ippon cao nhất trong shiai thật.</li>
+            <li><b>Kote 小手 (K)</b>: đánh cổ tay. Nhanh, tầm gần, hay dùng mở đòn cho nidan-waza (đòn 2 nhịp).</li>
+            <li><b>Do 胴 (L)</b>: đánh hông. Cần xoay hông, chậm hơn nhưng mạnh.</li>
+            <li><b>Tsuki 突き (U)</b>: đâm họng. Chỉ hiệu quả ở tầm gần, rủi ro cao: bị đỡ thì hở to.</li>
+            <li><b>Parry — Đỡ / Gạt (Space)</b>: đỡ đòn. Đỡ <b>đúng thời điểm</b> → gạt được kiếm đối thủ, mở <b>cửa sổ phản đòn 0.8 giây</b>: đòn phản (kaeshi 返し / suriage すり上げ) nhanh hơn và trúng sạch là ippon gần như chắc chắn.</li>
+            <li><b>Seme 攻め (GIỮ S / Shift)</b>: <b>ÉP — nút quan trọng nhất.</b> Giữ để dồn khí thế: thanh Seme tăng, bào mòn thế thủ (Composure) của đối thủ. Khi thế thủ đối thủ về 0 → <b>Kuzushi 崩し</b> (mất thế) 1.5 giây: đòn tiếp theo trúng sạch là ippon. Seme tốn thể lực; giữ liên tục quá 2.5 giây thì chính mình lộ sơ hở (suki 隙). Theo luật thật, seme có 3 tầng: <b>ki o korosu</b> (diệt khí), <b>waza o korosu</b> (diệt kĩ), <b>ken o korosu</b> (diệt kiếm).</li>
+            <li><b>Feint — Đòn giả</b>: <b>giữ Seme + ấn Men / Kote / Do</b> = lay kiếm (lắc đầu kiếm) giả đánh vào mục tiêu đó. Không gây sát thương nhưng khiến đối thủ phản ứng sai (đỡ nhầm chỗ / lùi), lộ mục tiêu thật. Sau feint, đánh thật ngay (nidan-waza, ví dụ: giả Men → Kote thật) thì dễ ippon. Khi feint, kiếm vẽ rõ hiệu ứng lắc + chữ “Feint!”.</li>
+            <li><b>Kamae 構え (C)</b>: đổi Chudan 中段 ↔ Jodan 上段. Jodan: Men mạnh + nhanh hơn, nhưng hở Kote / Do và đỡ Tsuki kém.</li>
+            <li><b>Kiai 気合 (H)</b>: hét — hồi nhanh một ít thế thủ, gây áp lực nhỏ lên đối thủ.</li>
+          </ul>
+          <h3>Thời cơ đánh (Datotsu no kikai 打突の機会)</h3>
+          <p><b>Debana 出鼻:</b> đánh ngay khi đối thủ vừa khởi đòn = ippon đặc biệt. <b>Kaeshi 返し:</b> đỡ rồi phản đòn ngay. <b>Nidan-waza 二段技:</b> đòn giả rồi đòn thật (ví dụ: Kote → Men).</p>
+          <h3>Chế độ 2 người (2P local, chỉ bàn phím)</h3>
+          <p>P1 (xanh): A/D di chuyển · S Seme · F Men · G Kote · H Do · T Tsuki · V Parry · R Kamae · Y Kiai.<br>
+          P2 (đỏ): ←/→ di chuyển · L Seme · I Men · O Kote · P Do · U Tsuki · Enter Parry · K Kamae · J Kiai.</p>
+        </div>
+        <button id="btn-rules-close" class="menu-btn primary">Đóng</button>
+      </div>
+    </div>
+
+    <!-- GAME OVER -->
+    <div id="over" class="overlay hidden">
+      <div class="panel">
+        <h1 id="over-title" class="title">KACHI!</h1>
+        <div id="over-sub" class="subtitle"></div>
+        <div id="over-stats" class="stats"></div>
+        <div class="menu-btns">
+          <button id="btn-rematch" class="menu-btn primary">Đấu lại</button>
+          <button id="btn-to-menu" class="menu-btn ghost">Về menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PAUSE -->
+    <div id="pause" class="overlay hidden">
+      <div class="panel">
+        <h2>Tạm dừng</h2>
+        <div class="menu-btns">
+          <button id="btn-resume" class="menu-btn primary">Tiếp tục</button>
+          <button id="btn-quit" class="menu-btn ghost">Bỏ trận — về menu</button>
+        </div>
+      </div>
+    </div>
+
+    <button id="btn-mute" title="Bật/tắt tiếng (M)">🔊</button>
+    <button id="btn-pause" title="Tạm dừng (Esc)">II</button>
+  </div>
+
+  <!-- TOUCH CONTROLS -->
+  <div id="controls">
+    <div class="ctl-group move">
+      <button id="ctl-left" class="ctl-btn big" data-act="left">◀<small>Lùi · A</small></button>
+      <button id="ctl-right" class="ctl-btn big" data-act="right">Tiến ▶<small>Fumikomi ×2 · D</small></button>
+    </div>
+    <div class="ctl-group strikes">
+      <button id="ctl-men" class="ctl-btn strike" data-act="men">Men<small>面 · J</small></button>
+      <button id="ctl-kote" class="ctl-btn strike" data-act="kote">Kote<small>小手 · K</small></button>
+      <button id="ctl-do" class="ctl-btn strike" data-act="do">Do<small>胴 · L</small></button>
+      <button id="ctl-tsuki" class="ctl-btn strike" data-act="tsuki">Tsuki<small>突き · U</small></button>
+    </div>
+    <div class="ctl-group special">
+      <button id="ctl-parry" class="ctl-btn" data-act="parry">Parry<small>Đỡ · Space</small></button>
+      <button id="ctl-seme" class="ctl-btn seme" data-act="seme">Seme<small>攻め · giữ S</small></button>
+      <button id="ctl-kamae" class="ctl-btn" data-act="kamae">Kamae<small>構え · C</small></button>
+      <button id="ctl-kiai" class="ctl-btn" data-act="kiai">Kiai<small>気合 · H</small></button>
+    </div>
+  </div>
+  <div id="footer">KENDO FIGHT · Men 面 · Kote 小手 · Do 胴 · Tsuki 突き · Seme 攻め · Luật FIK 2023 · Chơi trên trình duyệt, không cần cài đặt</div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
