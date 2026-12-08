@@ -163,13 +163,16 @@ renderer.load().then(() => {
   renderer.applyLoadout(G.loadout, KFI.resolveColors(G.loadout)); // A7: tô đồ đã trang bị
 });
 
-/* A8: màn ngang điện thoại — nâng mặt đất trong canvas để chân nhân vật
-   không bị cụm nút cảm ứng (phủ dưới sân, cao ~112px) che. Cùng breakpoint
-   với media query landscape trong style.css. lift tính bằng px canvas
-   (canvas 960×540; 115px canvas ≈ 83px màn hình ở stage cao 390px —
-   chân P1 (y=H+8) lên ~11px trên đỉnh nút đòn ở giữa sân). */
+/* A8/A9: màn ngang điện thoại — nâng mặt đất trong canvas để chân nhân vật
+   không bị cụm nút cảm ứng (phủ dưới sân) che. Cùng breakpoint với media
+   query landscape trong style.css. lift tính bằng px canvas (canvas 960×540).
+   A9: lift 115 → 100 (nút phone nhỏ lại: 52px → 48px), P1 thu còn 0.71H
+   (renderer.compact) để vừa khung 390px: chân P1 đo live phải ở trên đỉnh
+   nút, đầu P2 vẫn thấy phía trên đầu P1 ở cự ly bắt đầu (d=260). */
 function updateMobileLift() {
-  renderer.lift = window.matchMedia('(orientation: landscape) and (max-height: 500px)').matches ? 115 : 0;
+  const compact = window.matchMedia('(orientation: landscape) and (max-height: 500px)').matches;
+  renderer.compact = compact;
+  renderer.lift = compact ? 100 : 0;
 }
 updateMobileLift();
 window.addEventListener('resize', updateMobileLift);

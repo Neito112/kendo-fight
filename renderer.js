@@ -941,15 +941,26 @@ Renderer.prototype.layout = function (view, match, strafe) {
     const p2y = H * 1.02;
     return { p1: { x: W / 2, y: H - lift, h: H * 0.46 }, p2: { x: W / 2 + st * 20, y: p2y, h: p2h }, groundY: H };
   }
-  // OTS: P1 cố định đáy màn hình ~330px/720; P2 scale + y theo dist
-  const p1h = H * 0.46;
-  let p2h = 520 - d * 0.85;
+  // OTS (A9 — sửa tỉ lệ, Tiến chê 08/12 "nhìn kích thước lệch thế"):
+  // quy tắc A0 cũ (P1 0.46H ≈ 330px/720, P2 = 520 − 0.85d) cho P2 TO HƠN
+  // P1 ở cự ly bắt đầu (d=260: P2 299 > P1 248 canvas) — ngược phối cảnh.
+  // Sửa lần 1 (P1 0.70H, P2 = 429 − 0.844d) vẫn chưa đủ: đo trên ảnh thật
+  // thấy THÂN người (men→chân) mới là cái mắt so, không phải chiều cao ảnh
+  // vẽ — ảnh back có shinai chìa trên đầu nên thân chỉ ≈0.847×cao ảnh,
+  // ảnh front thân ≈0.958×cao ảnh → ở chika (d=100) thân 2 người bằng nhau.
+  // Mới: P1 0.80H desktop (thân ≈404px trên khung 720); P2 = 390 − 0.58d
+  // kẹp [150, p1h−12] — thân P1/P2 ≈ 1.60 / 1.31 / 1.15 ở d=260/170/100,
+  // đầu P2 vẫn thấy phía trên đầu P1 ở mọi cự ly kể cả xa nhất (d=460).
+  // Màn ngang điện thoại (compact): P1 0.71H + lift 100 để vừa khung 390px
+  // mà chân không bị cụm nút che (xem game.js updateMobileLift).
+  const p1h = H * (this.compact ? 0.71 : 0.80);
+  let p2h = 390 - d * 0.58;
   const p2 = match.p2;
   if (p2.state === 'strike') p2h *= 1.15;
   else if (p2.state === 'windup') p2h *= 1 + 0.15 * clamp(p2.stateT / Math.max(0.01, p2.stateDur), 0, 1);
   if (match.p1.state === 'strike') p2h *= 1.12;
-  p2h = clamp(p2h, 90, H * 0.95);
-  const p2feet = H * 0.55 + ((460 - d) / 405) * H * 0.25;
+  p2h = clamp(p2h, 150, p1h - 12); // P2 không bao giờ to hơn P1, kể cả lúc vung
+  const p2feet = clamp(H * (0.60 + (260 - d) * 0.00125), H * 0.56, H * 0.82);
   return {
     p1: { x: W / 2 + st * 26, y: H + 8 - lift, h: p1h },
     p2: { x: W / 2 + st * 20, y: p2feet, h: p2h },

@@ -235,15 +235,15 @@ body {
 .ctl-btn {
   font: inherit; font-weight: 700; color: #fffdf6; cursor: pointer; user-select: none; touch-action: none;
   background: linear-gradient(180deg, #1f3a5f, #152a45); border: 1px solid #1f3a5f;
-  border-radius: 12px; padding: 10px 12px; min-width: 74px; min-height: 64px;
+  border-radius: 12px; padding: 9px 10px; min-width: 64px; min-height: 48px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  font-size: 15px; transition: transform .05s, filter .1s;
+  font-size: 14px; transition: transform .05s, filter .1s;
 }
 .ctl-btn small { font-size: 10px; font-weight: 500; color: rgba(255,253,246,.8); }
 .ctl-btn:active, .ctl-btn.held { transform: scale(.94); filter: brightness(1.08); }
 .ctl-btn.strike { background: linear-gradient(180deg, #c0392b, #96281b); border-color: #c0392b; color: #fffdf6; }
 .ctl-btn.strike small { color: rgba(255,253,246,.85); }
-.ctl-btn.parry { background: linear-gradient(180deg, #1f3a5f, #152a45); border-color: #1f3a5f; min-width: 92px; color: #fffdf6; }
+.ctl-btn.parry { background: linear-gradient(180deg, #1f3a5f, #152a45); border-color: #1f3a5f; min-width: 80px; color: #fffdf6; }
 .ctl-btn.parry small { color: rgba(255,253,246,.85); }
 .ctl-btn.seme { background: linear-gradient(180deg, #a67c00, #7a5c00); border-color: #a67c00; color: #fffdf6; }
 .ctl-btn.seme small { color: rgba(255,253,246,.85); }
@@ -251,13 +251,13 @@ body {
 
 /* Joystick: kéo lên/xuống = tiến/lùi, kéo ngang = đi vòng */
 #joystick {
-  position: relative; width: 96px; height: 96px; border-radius: 50%;
+  position: relative; width: 64px; height: 64px; border-radius: 50%;
   background: radial-gradient(circle at 50% 40%, #fffdf6, #efe4c8);
   border: 2px solid #a67c00; touch-action: none; cursor: grab; user-select: none;
   flex: none; align-self: center;
 }
 #joy-knob {
-  position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+  position: absolute; left: 50%; top: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px;
   border-radius: 50%; background: linear-gradient(180deg, #1f3a5f, #152a45);
   border: 2px solid #a67c00; pointer-events: none;
 }
@@ -306,11 +306,11 @@ body {
     pointer-events: none; gap: 6px; flex-wrap: nowrap;
   }
   .ctl-group { pointer-events: auto; flex: none; }
-  .ctl-btn { min-width: 58px; min-height: 58px; padding: 7px 8px; font-size: 13px; border-radius: 12px; }
+  .ctl-btn { min-width: 56px; min-height: 48px; padding: 6px 7px; font-size: 13px; border-radius: 12px; }
   .ctl-btn small { font-size: 9px; }
-  .ctl-btn.parry { min-width: 72px; }
-  #joystick { width: 104px; height: 104px; }
-  #joy-knob { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
+  .ctl-btn.parry { min-width: 68px; }
+  #joystick { width: 84px; height: 84px; }
+  #joy-knob { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
 
   /* HUD thu gọn */
   #hud { padding: 6px 8px; }
