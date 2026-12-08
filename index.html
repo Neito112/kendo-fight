@@ -2,13 +2,14 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='6' fill='%23c0392b'/%3E%3Ctext x='16' y='22' font-size='17' text-anchor='middle' fill='%23fffdf6' font-family='sans-serif' font-weight='bold'%3E%E9%9D%A2%3C/text%3E%3C/svg%3E">
 <title>KENDO FIGHT v2 — Đấu kiếm Nhật 2D anime</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
+  <div id="rotate-hint">📱 Xoay ngang điện thoại để chơi <button id="btn-rotate-dismiss" aria-label="Ẩn gợi ý">✕</button></div>
   <div id="stage">
     <canvas id="game" width="960" height="540"></canvas>
 
@@ -52,6 +53,10 @@
         <h1 class="title">KENDO <span>FIGHT</span></h1>
         <div class="subtitle">剣道 · Đấu kiếm Nhật</div>
         <div class="menu-rank"><b id="menu-rank">9 Kyu</b> <span id="menu-wins"></span></div>
+        <div class="style-row"><span>Kiểu kiếm:</span>
+          <button id="btn-style-ittou" class="style-btn active">一刀 Ittou</button>
+          <button id="btn-style-nitou" class="style-btn">二刀 Nitou</button>
+        </div>
         <div class="menu-btns">
           <button id="btn-mode-friendly" class="menu-btn primary">Friendly — leo hạng</button>
           <button id="btn-mode-musashi" class="menu-btn">Đấu Musashi 二刀</button>
@@ -60,12 +65,8 @@
           <button id="btn-mode-training" class="menu-btn">Tập luyện</button>
           <button id="btn-mode-2p" class="menu-btn">2 người chơi</button>
           <button id="btn-profile" class="menu-btn">Hồ sơ</button>
-          <button id="btn-wardrobe" class="menu-btn">Tủ đồ <span class="tag-lock">mở ở A7</span></button>
+          <button id="btn-wardrobe" class="menu-btn">Tủ đồ 👘</button>
           <button id="btn-rules" class="menu-btn ghost">Luật chơi</button>
-        </div>
-        <div class="style-row"><span>Kiểu kiếm:</span>
-          <button id="btn-style-ittou" class="style-btn active">一刀 Ittou</button>
-          <button id="btn-style-nitou" class="style-btn">二刀 Nitou</button>
         </div>
         <div class="menu-foot">Sanbon-shobu · 2 ippon thắng · Luật FIK 2023</div>
       </div>
@@ -74,6 +75,7 @@
     <!-- RULES -->
     <div id="rules" class="overlay hidden">
       <div class="panel scroll">
+        <div class="panel-body">
         <h2>Luật chơi &amp; cách đánh</h2>
         <div class="rules-body">
           <h3>Luật trận đấu (FIK — Regulations of Kendo Shiai and Shinpan, 2023)</h3>
@@ -111,6 +113,7 @@
           <p>P1 (xanh): A/D di chuyển · Shift Seme · F Men · G Kote · H Do · T Tsuki · V Parry · R Kamae · Y Kiai.<br>
           P2 (đỏ): ←/→ di chuyển · L Seme · I Men · O Kote · P Do · U Tsuki · Enter Parry · K Kamae · J Kiai.</p>
         </div>
+        </div>
         <button id="btn-rules-close" class="menu-btn primary">Đóng</button>
       </div>
     </div>
@@ -118,6 +121,7 @@
     <!-- PROFILE -->
     <div id="profile" class="overlay hidden">
       <div class="panel scroll">
+        <div class="panel-body">
         <h2>Hồ sơ — Thành tích &amp; Lối chơi</h2>
         <div class="rules-body">
           <h3>Thành tích</h3>
@@ -136,18 +140,28 @@
           <div id="pf-kamae"></div>
           <p id="pf-tempo"></p>
         </div>
+        </div>
         <button id="btn-profile-close" class="menu-btn primary">Đóng</button>
       </div>
     </div>
 
-    <!-- WARDROBE (khóa tới A7) -->
+    <!-- WARDROBE (A7) -->
     <div id="wardrobe" class="overlay hidden">
-      <div class="panel scroll">
+      <div class="panel scroll wide">
+        <div class="panel-body">
         <h2>Tủ đồ</h2>
-        <div class="rules-body">
-          <p>Kiếm đang trang bị: <b id="wd-sword">Tre thường</b></p>
-          <p class="dim">Kiếm — loại duy nhất có chỉ số.</p>
-          <div id="wd-list"></div>
+        <p class="menu-foot" style="margin-bottom:10px">Đồ chỉ đổi vẻ ngoài. Chỉ kiếm có chỉ số.</p>
+        <div class="wd-preview">
+          <figure><canvas id="wd-cv-ots" width="480" height="270"></canvas><figcaption>Sau lưng</figcaption></figure>
+          <figure><canvas id="wd-cv-pov" width="480" height="270"></canvas><figcaption>Thứ nhất</figcaption></figure>
+          <figure><canvas id="wd-cv-side" width="480" height="270"></canvas><figcaption>Ngang</figcaption></figure>
+        </div>
+        <div class="wd-name-row">
+          <label>Tên <input id="wd-name" maxlength="12" value="Bạn"></label>
+          <label>Đạo trường <input id="wd-club" maxlength="20" value="Kendo Fight"></label>
+        </div>
+        <div id="wd-status" class="wd-status"></div>
+        <div id="wd-body"></div>
         </div>
         <button id="btn-wardrobe-close" class="menu-btn primary">Đóng</button>
       </div>

@@ -11,15 +11,30 @@ body {
   background: #6b4f30 radial-gradient(ellipse at 50% 0%, #8a6f42 0%, #6b4f30 70%);
   color: #2b2620; font-family: "Segoe UI", "Noto Sans", system-ui, sans-serif;
   display: flex; justify-content: center; align-items: flex-start;
-  min-height: 100vh; padding: 10px;
+  min-height: 100vh; padding: 10px; overscroll-behavior: none;
 }
 #app { width: min(100%, 1060px); display: flex; flex-direction: column; gap: 8px; }
+
+/* Gợi ý xoay ngang (A8): chỉ hiện ở màn dọc điện thoại cảm ứng, không chặn bố cục */
+#rotate-hint {
+  display: none; align-items: center; justify-content: center; gap: 8px;
+  background: #1f3a5f; color: #fffdf6; font-size: 13px; font-weight: 700;
+  border-radius: 10px; padding: 8px 10px; border: 1px solid #a67c00;
+}
+#rotate-hint button {
+  font: inherit; background: none; border: none; color: #fffdf6; cursor: pointer;
+  font-size: 14px; line-height: 1; padding: 4px 6px; min-width: 28px; min-height: 28px;
+}
+@media (orientation: portrait) and (max-width: 600px) and (pointer: coarse) {
+  #rotate-hint { display: flex; }
+}
 
 /* ---------- STAGE ---------- */
 #stage {
   position: relative; width: 100%; aspect-ratio: 16 / 9;
   background: #efe4c8; border-radius: 12px; overflow: hidden;
   border: 2px solid #a67c00; box-shadow: 0 10px 40px rgba(43,38,32,.35);
+  touch-action: none;
 }
 #game { width: 100%; height: 100%; display: block; }
 
@@ -177,6 +192,30 @@ body {
 .wd-card.equipped { border-color: #c0392b; background: rgba(192,57,43,.06); }
 .wd-card .ok { color: #1f3a5f; font-weight: 700; }
 
+/* ---------- TỦ ĐỒ (A7) ---------- */
+.panel.wide { max-width: 980px; }
+.wd-preview { display: flex; gap: 8px; margin-bottom: 10px; }
+.wd-preview figure { flex: 1; margin: 0; min-width: 0; }
+.wd-preview canvas { width: 100%; border-radius: 8px; border: 1px solid rgba(166,124,0,.55); background: #efe4c8; display: block; }
+.wd-preview figcaption { font-size: 11px; color: rgba(43,38,32,.7); margin-top: 3px; text-align: center; }
+.wd-name-row { display: flex; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.wd-name-row label { font-size: 13px; font-weight: 700; color: #2b2620; display: flex; align-items: center; gap: 6px; }
+.wd-name-row input { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid rgba(43,38,32,.4); border-radius: 8px; background: #fffdf6; color: #2b2620; width: 150px; }
+.wd-status { min-height: 18px; font-size: 13px; color: #c0392b; font-weight: 700; margin-bottom: 4px; text-align: left; }
+.wd-sec { margin: 10px 0; text-align: left; }
+.wd-sec h3 { color: #1f3a5f; font-size: 15px; margin-bottom: 6px; }
+.wd-note { font-size: 12px; color: rgba(43,38,32,.65); margin: 6px 0 0; line-height: 1.5; }
+.wd-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.wd-item { font: inherit; font-size: 12.5px; font-weight: 700; padding: 6px 10px; border-radius: 20px; border: 1px solid rgba(43,38,32,.4); background: #fffdf6; color: #2b2620; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.wd-item:hover { filter: brightness(1.05); }
+.wd-item.equipped { background: #1f3a5f; border-color: #1f3a5f; color: #fffdf6; }
+.wd-item.locked { opacity: .55; cursor: not-allowed; }
+.wd-item .sw { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(43,38,32,.4); flex: none; }
+.wd-item .wd-lock { font-size: 11px; font-weight: 600; color: #a67c00; }
+.wd-item.equipped .wd-lock { color: #d4a017; }
+.wd-item .wd-stat { font-size: 11px; font-weight: 600; color: rgba(43,38,32,.65); }
+.wd-item.equipped .wd-stat { color: rgba(255,253,246,.8); }
+
 /* ---------- FLOAT BUTTONS ---------- */
 #btn-mute, #btn-pause, #btn-camera {
   position: absolute; z-index: 6; height: 36px; border-radius: 20px;
@@ -245,4 +284,83 @@ body {
   .panel { padding: 14px; }
   #joystick { width: 84px; height: 84px; }
   #btn-camera span { display: none; }
+}
+
+/* ---------- A8: ĐIỆN THOẠI MÀN HÌNH NGANG (landscape, cao ≤500px) ----------
+   Stage lấp đầy viewport; cụm nút cảm ứng phủ lên sân (joystick trái,
+   nút đòn phải) thay vì xếp dọc dưới stage — ở 844×390 stage cũ đã cao
+   ~470px nên nút rơi xuống dưới fold. Tôn trọng safe-area (notch/gesture).
+   HUD thu gọn: rail hẹp, đồng hồ nhỏ, thước maai dời lên trên cụm nút. */
+@media (orientation: landscape) and (max-height: 500px) {
+  html, body { height: 100%; overflow: hidden; }
+  body { padding: 0; }
+  #app { position: relative; width: 100%; max-width: none; height: 100vh; height: 100dvh; gap: 0; }
+  #stage { flex: 1 1 auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; min-height: 0; }
+  #footer { display: none; }
+
+  /* Cụm nút phủ lên sân */
+  #controls {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 7;
+    display: flex; justify-content: space-between; align-items: flex-end;
+    padding: 0 max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    pointer-events: none; gap: 6px; flex-wrap: nowrap;
+  }
+  .ctl-group { pointer-events: auto; flex: none; }
+  .ctl-btn { min-width: 58px; min-height: 58px; padding: 7px 8px; font-size: 13px; border-radius: 12px; }
+  .ctl-btn small { font-size: 9px; }
+  .ctl-btn.parry { min-width: 72px; }
+  #joystick { width: 104px; height: 104px; }
+  #joy-knob { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
+
+  /* HUD thu gọn */
+  #hud { padding: 6px 8px; }
+  .side-rail { width: 22%; padding: 4px 7px; }
+  .sr-name { font-size: 12px; }
+  .sr-kamae { font-size: 9px; }
+  .hanko { width: 15px; height: 15px; font-size: 10px; }
+  .hanko-row { margin: 3px 0 4px; }
+  .bar { height: 8px; margin-bottom: 3px; }
+  .bar label { display: none; }
+  #clock-seal { width: 48px; height: 48px; border-width: 2px; }
+  #timer { font-size: 14px; }
+  #clock-sub { font-size: 9px; min-height: 10px; }
+  /* Thước maai: dời lên trên cụm nút, không bị nút đè */
+  #maai-rail { top: 104px; bottom: 96px; right: max(8px, env(safe-area-inset-right)); width: 18px; }
+  #maai-vlabel { display: none; }
+
+  /* Nút nổi: camera thừa (đã có nút Đổi góc trong cụm cảm ứng) → ẩn;
+     mute/pause lên góc trên-phải, rail phải chừa chỗ */
+  #btn-camera { display: none; }
+  #btn-mute, #btn-pause { top: 6px; bottom: auto; height: 32px; width: 32px; font-size: 13px; padding: 0; }
+  #btn-mute { right: 6px; }
+  #btn-pause { right: 44px; }
+  .side-rail.right { margin-right: 80px; }
+
+  /* Panel: nút 2 cột cho đỡ cuộn, nút đủ to (≥44px) */
+  .panel { max-height: calc(100dvh - 16px); padding: 14px 16px; }
+  /* Nút Đóng ở đáy panel (Tủ đồ/Hồ sơ/Luật chơi) — KHÔNG dùng sticky
+     bottom:0 nữa: sticky là con của chính khung cuộn nên nó thành lớp phủ
+     dính đáy khung nhìn, luôn đè ~64px nội dung đi qua đó (ở 844×390 nó
+     đè mất hàng nhập Tên/Đạo trường); padding-bottom chỉ cứu được mục
+     cuối, không cứu được nội dung ở giữa. Sửa đúng gốc: tách khung cuộn
+     (.panel-body) khỏi nút — panel thành flex cột, nút là flex con ở đáy,
+     không bao giờ đè nội dung ở bất kỳ vị trí cuộn nào, vẫn thấy ngay
+     không cần cuộn hết danh sách. */
+  .panel.scroll { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 14px; }
+  .panel.scroll > .panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .panel.scroll > .menu-btn.primary { position: static; flex: none; width: 100%; margin-top: 10px; box-shadow: none; }
+  .menu-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .menu-btn { min-height: 44px; padding: 9px 10px; font-size: 14px; }
+  .title { font-size: clamp(26px, 5vw, 40px); }
+  .subtitle { margin-bottom: 8px; }
+  .style-row { margin-bottom: 8px; }
+  #banner-main { font-size: clamp(28px, 6vw, 56px); }
+}
+
+/* Màn ngang rất thấp (≤380px): nút nhỏ thêm một nấc cho vừa safe-area 2 bên */
+@media (orientation: landscape) and (max-height: 380px) {
+  .ctl-btn { min-width: 52px; min-height: 52px; font-size: 12px; }
+  .ctl-btn.parry { min-width: 66px; }
+  #joystick { width: 92px; height: 92px; }
+  #maai-rail { top: 96px; bottom: 84px; }
 }

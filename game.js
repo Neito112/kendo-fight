@@ -158,7 +158,22 @@ let match = null;
 const canvas = $('game');
 const renderer = new KFRend.Renderer(canvas);
 let rendererReady = false;
-renderer.load().then(() => { rendererReady = true; });
+renderer.load().then(() => {
+  rendererReady = true;
+  renderer.applyLoadout(G.loadout, KFI.resolveColors(G.loadout)); // A7: tô đồ đã trang bị
+});
+
+/* A8: màn ngang điện thoại — nâng mặt đất trong canvas để chân nhân vật
+   không bị cụm nút cảm ứng (phủ dưới sân, cao ~112px) che. Cùng breakpoint
+   với media query landscape trong style.css. lift tính bằng px canvas
+   (canvas 960×540; 115px canvas ≈ 83px màn hình ở stage cao 390px —
+   chân P1 (y=H+8) lên ~11px trên đỉnh nút đòn ở giữa sân). */
+function updateMobileLift() {
+  renderer.lift = window.matchMedia('(orientation: landscape) and (max-height: 500px)').matches ? 115 : 0;
+}
+updateMobileLift();
+window.addEventListener('resize', updateMobileLift);
+window.addEventListener('orientationchange', updateMobileLift);
 
 /* ---------- Banner & HUD ---------- */
 function showBanner(main, sub, cls, dur) {
@@ -248,6 +263,11 @@ function handleMatchEvent(ev) {
       break;
     case 'ippon': {
       const side = ev.fighter;
+      // Ippon ghi điểm: xóa hẳn chữ lớn trước đó (Blocking! / No point /
+      // khóa) + mọi floater đang hiện — chỉ còn banner IPPON! + Replay.
+      G.bigText = null; G.bigTextT = 0;
+      G.blockAt = null; G.blockT = 0;
+      if (match && match.floaters) match.floaters.length = 0;
       G.ipponTypes[side].push(ev.type);
       G.lastIpponLabel = ev.label;
       if (curMatchStats) curMatchStats.ippons.push({ type: ev.type, perfect: ev.perfect, fighter: side });
@@ -449,7 +469,8 @@ function newMatch(mode, extra) {
     p1Style: G.loadout.style,
     p2Style: 'ittou',
     p1Sword: KFI.getEquippedSword(G.loadout),
-    p2Sword: KFI.getEquippedSword(G.loadout),
+    // A7: đồ là của riêng từng người — đối thủ AI dùng tre thường mặc định.
+    p2Sword: KFI.getSwordById('bamboo'),
     onEvent: handleMatchEvent
   }, extra));
   return match;
@@ -514,7 +535,7 @@ function startNextTeamBout() {
     p2Name: b.b.name,
     p1Style: G.loadout.style,
     p1Sword: KFI.getEquippedSword(G.loadout),
-    p2Sword: KFI.getEquippedSword(G.loadout),
+    p2Sword: KFI.getSwordById('bamboo'), // A7: đồ là của riêng từng người
     onEvent: handleMatchEvent
   }));
   match = m;
@@ -721,9 +742,14 @@ $('btn-team-5v5').addEventListener('click', () => startTeam(5));
 $('btn-profile').addEventListener('click', () => { hide('menu'); renderProfile(); show('profile'); G.mode = 'profile'; });
 $('btn-profile-close').addEventListener('click', () => { hide('profile'); showMenu(); });
 $('btn-wardrobe').addEventListener('click', () => { hide('menu'); renderWardrobe(); show('wardrobe'); G.mode = 'wardrobe'; });
-$('btn-wardrobe-close').addEventListener('click', () => { hide('wardrobe'); showMenu(); });
+$('btn-wardrobe-close').addEventListener('click', () => {
+  hide('wardrobe');
+  if (G.loadoutDirty) { match = null; G.loadoutDirty = false; } // trận menu tạo lại với kiếm mới
+  showMenu();
+});
 $('btn-rules').addEventListener('click', () => { hide('menu'); show('rules'); G.mode = 'rules'; });
 $('btn-rules-close').addEventListener('click', () => { hide('rules'); if (G.mode === 'rules') showMenu(); });
+$('btn-rotate-dismiss').addEventListener('click', () => { $('rotate-hint').style.display = 'none'; });
 $('btn-rematch').addEventListener('click', () => {
   hide('over');
   if (G.matchMode === 'team' && G.room) startTeam(G.room.size);
@@ -784,22 +810,159 @@ function renderProfile() {
     ' · Số trận: ' + v.matchesPlayed;
 }
 
-/* ---------- Màn Tủ đồ (khóa tới A7 — chỉ xem trước thông tin kiếm) ---------- */
+/* ---------- Màn Tủ đồ (A7) ----------
+   Xem trước trên nhân vật ở 3 góc (sau lưng / thứ nhất / ngang),
+   trang bị/tháo, lưu localStorage. Đồng bộ server để sẵn ở
+   syncLoadoutToServer (stub offline — làm ở giai đoạn online).
+   Trang phục + phụ kiện chỉ đổi vẻ ngoài, KHÔNG chỉ số.
+   Ngoại lệ duy nhất: kiếm có chỉ số (hiện trên thẻ từng cây). */
+const BADGE_NAMES = { sword1: 'Huy hiệu Kiếm Lv1', sword2: 'Huy hiệu Kiếm Lv2', sword3: 'Huy hiệu Kiếm Lv3' };
+const CLOTHING_SLOTS = [
+  ['keikogi', 'Keikogi'], ['hakama', 'Hakama'], ['men', 'Men'], ['menHimo', 'Men-himo'],
+  ['kote', 'Kote'], ['do', 'Do'], ['tare', 'Tare']
+];
+const ACC_SLOTS = [['sword', 'Ô kiếm'], ['men', 'Ô men'], ['zekken', 'Ô thẻ tên']];
+function profileForUnlock() {
+  return {
+    points: G.profile.points, badges: G.profile.badges,
+    rankIndex: KFP.rankFromPoints(G.profile.points.total).index,
+    paidOwned: G.profile.paidOwned || []
+  };
+}
+function unlockLabel(item) {
+  const u = item.unlock;
+  if (!u || u.type === 'default') return '';
+  if (u.type === 'rank') return 'Cần ' + (KFP.RANK_LADDER[u.rankIdx] || ('hạng ' + u.rankIdx));
+  if (u.type === 'badge') return 'Cần ' + (BADGE_NAMES[u.badge] || u.badge);
+  if (u.type === 'paid') return 'Trả phí · sắp bán';
+  return '';
+}
+function lockReasonText(reason) {
+  if (reason === 'locked-rank') return 'Chưa đủ hạng để trang bị.';
+  if (reason === 'locked-badge') return 'Chưa có huy hiệu cần thiết.';
+  if (reason === 'locked-paid') return 'Món trả phí — sắp bán qua Xsolla Web Shop.';
+  return 'Không trang bị được.';
+}
+function findWardrobeItem(kind, slot, id) {
+  if (kind === 'sword') return KFI.getSwordById(id);
+  if (kind === 'clothing') return KFI.findClothing(slot, id);
+  return KFI.findAccessory(slot, id);
+}
+
+// 3 renderer xem trước — chia sẻ art đã tô của renderer chính.
+let wdRenderers = null, wdPreviewMatch = null;
+function ensureWardrobePreviews() {
+  if (wdRenderers) return;
+  wdRenderers = {};
+  for (const [key, id] of [['ots', 'wd-cv-ots'], ['pov', 'wd-cv-pov'], ['side', 'wd-cv-side']]) {
+    const cv = $(id);
+    const pv = new KFRend.Renderer(cv);
+    pv.parts = renderer.parts; pv.ots = renderer.ots;
+    pv.shinai = renderer.shinai; pv.bg = renderer.bg;
+    pv.loaded = true;
+    wdRenderers[key] = pv;
+  }
+}
+function renderWardrobePreviews() {
+  if (!rendererReady || !wdRenderers) return;
+  // Trận giả đứng yên (idle) để xem trước — không step, không đánh.
+  wdPreviewMatch = KF.createMatch({
+    mode: 'training', rankIdx: 0,
+    p1Style: G.loadout.style, p1Sword: KFI.getEquippedSword(G.loadout),
+    p2Sword: KFI.getSwordById('bamboo'), onEvent: () => {}
+  });
+  wdPreviewMatch.start();
+  wdPreviewMatch.phase = 'fight';
+  wdPreviewMatch.p1.state = 'idle'; wdPreviewMatch.p1.stateT = 0.2; wdPreviewMatch.p1.stateDur = 1;
+  wdPreviewMatch.p2.state = 'idle'; wdPreviewMatch.p2.stateT = 0.2; wdPreviewMatch.p2.stateDur = 1;
+  wdPreviewMatch.p1.x = 350; wdPreviewMatch.p2.x = 610;
+  wdPreviewMatch.timeSec = 0.6;
+  for (const key of ['ots', 'pov', 'side']) {
+    wdRenderers[key].draw(key, wdPreviewMatch, { strafe: 0 });
+  }
+}
 function renderWardrobe() {
   const lo = G.loadout;
-  $('wd-sword').textContent = KFI.getSwordById(lo.sword).name;
-  $('wd-list').innerHTML = KFI.SWORDS.map(s => {
-    const unlocked = KFI.isUnlocked(s, { points: G.profile.points, badges: G.profile.badges, rankIndex: KFP.rankFromPoints(G.profile.points.total).index });
-    return '<div class="wd-card' + (s.id === lo.sword ? ' equipped' : '') + '">' +
-      '<b>' + s.name + ' ' + s.kanji + '</b> · ' + s.weight + ' · ' + s.length + '<br>' +
-      'Tốc độ ' + s.speed + '/8 · Chính xác ' + s.accuracy + '/8<br>' +
-      '<span class="dim">' + s.timeMult.toFixed(2) + '× thời gian · ' + s.perfectMult.toFixed(2) + '× cửa sổ PERFECT — ' + s.desc + '</span><br>' +
-      (unlocked ? '<span class="ok">Đã mở khóa</span>' : '<span class="dim">Khóa — lên hạng để mở</span>') +
-      (s.id === lo.sword ? ' · <span class="ok">Đang trang bị</span>' : '') +
-      '</div>';
-  }).join('') +
-  '<p class="dim" style="margin-top:10px">Nitou: daito dùng chỉ số cây daito đã trang bị; shoto cố định 0,85× thời gian / 0,85× cửa sổ. Trang phục + phụ kiện chỉ trang trí, không chỉ số — trang bị đầy đủ ở A7.</p>';
+  const prof = profileForUnlock();
+  ensureWardrobePreviews();
+  $('wd-name').value = lo.playerName || 'Bạn';
+  $('wd-club').value = lo.club || 'Kendo Fight';
+  let html = '<div class="wd-sec"><h3>Kiếm — có chỉ số</h3><div class="wd-row">';
+  html += KFI.SWORDS.map(s => {
+    const unlocked = KFI.isUnlocked(s, prof);
+    const eq = s.id === lo.sword;
+    return '<button class="wd-item' + (eq ? ' equipped' : '') + (unlocked ? '' : ' locked') +
+      '" data-kind="sword" data-id="' + s.id + '">' + s.name + ' ' + s.kanji +
+      ' <span class="wd-stat">Tốc ' + s.speed + '/8 · Chính xác ' + s.accuracy + '/8</span>' +
+      (eq ? ' ✓' : '') + (unlocked ? '' : ' <span class="wd-lock">🔒 ' + unlockLabel(s) + '</span>') + '</button>';
+  }).join('');
+  html += '</div><p class="wd-note">Tốc độ = hệ số thời gian vung · Chính xác = hệ số cửa sổ PERFECT. Nitou: daito dùng cây đã trang bị, shoto cố định 0,85×/0,85×.</p></div>';
+  for (const [slot, label] of CLOTHING_SLOTS) {
+    html += '<div class="wd-sec"><h3>' + label + '</h3><div class="wd-row">';
+    html += KFI.CLOTHING[slot].map(c => {
+      const unlocked = KFI.isUnlocked(c, prof);
+      const eq = lo[slot] === c.id;
+      return '<button class="wd-item' + (eq ? ' equipped' : '') + (unlocked ? '' : ' locked') +
+        '" data-kind="clothing" data-slot="' + slot + '" data-id="' + c.id + '">' +
+        '<span class="sw" style="background:' + c.color + '"></span>' + c.name +
+        (eq ? ' ✓' : '') + (unlocked ? '' : ' <span class="wd-lock">🔒 ' + unlockLabel(c) + '</span>') + '</button>';
+    }).join('');
+    html += '</div></div>';
+  }
+  for (const [slot, label] of ACC_SLOTS) {
+    html += '<div class="wd-sec"><h3>' + label + '</h3><div class="wd-row">';
+    html += KFI.ACCESSORIES[slot].map(a => {
+      const unlocked = KFI.isUnlocked(a, prof);
+      const eq = lo.accessories[slot] === a.id;
+      return '<button class="wd-item' + (eq ? ' equipped' : '') + (unlocked ? '' : ' locked') +
+        '" data-kind="accessory" data-slot="' + slot + '" data-id="' + a.id + '">' + a.name +
+        (eq ? ' ✓' : '') + (unlocked ? '' : ' <span class="wd-lock">🔒 ' + unlockLabel(a) + '</span>') + '</button>';
+    }).join('');
+    if (lo.accessories[slot]) {
+      html += '<button class="wd-item" data-kind="accessory" data-slot="' + slot + '" data-id="">Tháo</button>';
+    }
+    html += '</div></div>';
+  }
+  html += '<p class="wd-note">Tối đa 3 phụ kiện, mỗi ô 1 món. Trang phục + phụ kiện chỉ đổi vẻ ngoài, không chỉ số.</p>';
+  $('wd-body').innerHTML = html;
+  $('wd-status').textContent = '';
+  renderWardrobePreviews();
 }
+$('wd-body').addEventListener('click', (e) => {
+  const btn = e.target.closest('.wd-item');
+  if (!btn) return;
+  const kind = btn.dataset.kind, slot = btn.dataset.slot, id = btn.dataset.id;
+  if (btn.classList.contains('locked')) {
+    const item = findWardrobeItem(kind, slot, id);
+    $('wd-status').textContent = item ? unlockLabel(item) + '.' : 'Chưa mở khóa.';
+    return;
+  }
+  let r;
+  if (kind === 'sword') r = KFI.equipSword(G.loadout, id, profileForUnlock());
+  else if (kind === 'clothing') r = KFI.equipClothing(G.loadout, slot, id, profileForUnlock());
+  else {
+    // Bấm món đang đeo = tháo; bấm món khác = đổi (mỗi ô 1 món).
+    const cur = G.loadout.accessories[slot];
+    r = KFI.equipAccessory(G.loadout, slot, (id && cur === id) ? null : (id || null), profileForUnlock());
+  }
+  if (!r.ok) { $('wd-status').textContent = lockReasonText(r.reason); return; }
+  KFI.saveLoadout(G.loadout);
+  KFI.syncLoadoutToServer(G.loadout); // stub offline — để sẵn cho online
+  renderer.applyLoadout(G.loadout, KFI.resolveColors(G.loadout));
+  if (kind === 'sword') G.loadoutDirty = true; // trận menu tạo lại với kiếm mới
+  renderWardrobe();
+});
+function saveWardrobeName() {
+  const name = ($('wd-name').value || '').trim().slice(0, 12) || 'Bạn';
+  const club = ($('wd-club').value || '').trim().slice(0, 20) || 'Kendo Fight';
+  if (name === G.loadout.playerName && club === G.loadout.club) return;
+  G.loadout.playerName = name; G.loadout.club = club;
+  KFI.saveLoadout(G.loadout);
+  renderer.applyLoadout(G.loadout, KFI.resolveColors(G.loadout));
+  renderWardrobePreviews();
+}
+$('wd-name').addEventListener('change', saveWardrobeName);
+$('wd-club').addEventListener('change', saveWardrobeName);
 
 /* ---------- Main loop ---------- */
 let lastT = 0;

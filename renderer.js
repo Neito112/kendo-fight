@@ -18,12 +18,310 @@
 const D = 180 / Math.PI;
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+// Tỉ lệ ảnh: Image có naturalWidth, canvas (half-size A7) chỉ có width.
+const imgAspect = img => (img.naturalWidth || img.width) / (img.naturalHeight || img.height);
 const easeOut = x => 1 - Math.pow(1 - x, 3);
 const easeIn = x => x * x;
 const smoothstep = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
+
+/* ---------- A7: TÔ MÀU TRANG PHỤC RUNTIME ----------
+   Art gốc vẽ 1 bộ chàm navy duy nhất. Tủ đồ tô lại bằng HSL remap:
+   giữ nguyên độ sáng tương đối của từng pixel (nếp gấp vẫn tối,
+   highlight vẫn sáng), chỉ đổi hue/saturation sang màu đích:
+     new_l = clamp(cur_l + (target_l - base_l), 0.02, 0.98).
+   base_* là màu gốc của từng loại vật liệu trong art (đo bằng PIL).
+   Mọi part đều là full-canvas 560x1120 cùng hệ tọa độ figure
+   (vẽ legs -> torso -> armL -> shinai -> armR -> head).
+   Vùng đo (tọa độ half, đã soi bằng mắt + PIL):
+   - torso: keikogi y<440, do y440-550, tare y555-680
+   - head: men y73-300; dây himo x<106, y130-295; tenugui x88-114, y95-190
+   - legs: tare là panel x135-315, y574-690; zekken (248,568),(312,575),
+     (300,610),(240,600); còn lại là hakama
+   - armL: tay áo keikogi, do y440-545, tare x240-315 y545-650, găng kote
+   - armR: tay áo keikogi, găng kote, viền do đen y440-545
+   - back (OTS): men/keikogi/hakama theo y-band từng ảnh; dây himo
+     x225-300 từ đáy men tới đáy keikogi; lưỡi tre shinai y<400
+   - povHands: tay áo 2 góc dưới, găng trắng giữa, tsuba tròn (430,228)
+     rx70 ry35, tsuka x400-580 y220-400
+   - shinai: tsuka x<0.22, tsuba x0.22-0.27, tre x0.27-0.96, sakigawa x>0.96
+   legs_jodan: chỉ tô hakama (tư thế khác, panel zekken không hiện rõ). */
+function hexToRgb(hex) {
+  let h = hex.slice(1);
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]; // #c22 -> #cc2222
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60; if (h < 0) h += 360;
+  }
+  const l = (max + min) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  return [h, s, l];
+}
+function hslToRgb(h, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r, g, b;
+  if (h < 60) { r = c; g = x; b = 0; }
+  else if (h < 120) { r = x; g = c; b = 0; }
+  else if (h < 180) { r = 0; g = c; b = x; }
+  else if (h < 240) { r = 0; g = x; b = c; }
+  else if (h < 300) { r = x; g = 0; b = c; }
+  else { r = c; g = 0; b = x; }
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+function hexToHsl(hex) { const c = hexToRgb(hex); return rgbToHsl(c[0], c[1], c[2]); }
+function rgbToHsv(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60; if (h < 0) h += 360;
+  }
+  return [h, max === 0 ? 0 : d / max, max];
+}
+// Phân loại vật liệu 1 pixel (đo bằng PIL trên art gốc):
+// cloth = vải chàm (h~232, s~0.6, v 0.3-0.6); armor = đen/tối (v<0.3
+// hoặc gần như không màu v<0.2); glove = trắng (s<0.12, v>0.8);
+// bamboo = tre vàng (h 30-55, v>0.65); leather = da/nâu (h 8-45,
+// v 0.18-0.75); skin = da người (s thấp hơn, v>0.6).
+function classifyPixel(r, g, b, a) {
+  if (a < 8) return 'none';
+  const hsv = rgbToHsv(r, g, b);
+  const h = hsv[0], s = hsv[1], v = hsv[2];
+  if (s < 0.12 && v > 0.8) return 'glove';
+  if (v < 0.18) return 'armor'; // rất tối = giáp đen / viền / dây (kể cả #16161d s=0.24)
+  if (s < 0.12 && v < 0.2) return 'armor';
+  if (h >= 210 && h <= 250 && s > 0.35) return v < 0.3 ? 'armor' : 'cloth';
+  if (h >= 30 && h <= 55 && s > 0.25 && v > 0.82) return 'bamboo'; // tre sáng (v~0.9); thêu vàng v<=0.8 không lọt
+  if (h >= 12 && h <= 40 && s > 0.15 && s <= 0.45 && v > 0.6) return 'skin';
+  if (h >= 8 && h <= 45 && s > 0.25 && v >= 0.18 && v <= 0.75) return 'leather';
+  return 'other';
+}
+// Màu gốc của từng loại vật liệu trong art (đo bằng PIL).
+const TINT_BASE = {
+  cloth: '#2b3a8f', armor: '#16161d', glove: '#f2ede4',
+  bamboo: '#e8c88f', leather: '#6e4a38'
+};
+// Nền sáng cho 1 pixel 'armor' khi chuyển lightness (A7FIX).
+// Pixel chàm đậm (h 210-250, s>0.35, v>=0.18) là VẢI chàm tối
+// (lưới men, nếp tare, nếp hakama), không phải giáp đen: dùng nền
+// cloth (l 0.36) thay vì armor (l 0.09). Dùng nền armor cho chúng
+// thì khi tô sang chàm bị nâng +0.27 thành xanh sáng chói
+// (55,74,181) và mất tương phản — gốc lỗi khối xanh ở góc ngang.
+// Giáp đen thật (v<0.18 hoặc không màu) vẫn dùng nền armor.
+function tintBase(r, g, b, cls) {
+  if (cls === 'glove') return TINT_BASE.glove;
+  if (cls === 'armor') {
+    const hsv = rgbToHsv(r, g, b);
+    if (hsv[0] >= 210 && hsv[0] <= 250 && hsv[1] > 0.35 && hsv[2] >= 0.18) return TINT_BASE.cloth;
+    return TINT_BASE.armor;
+  }
+  return TINT_BASE.cloth;
+}
+function remapColor(r, g, b, targetHex, baseHex) {
+  const t = hexToHsl(targetHex), b0 = hexToHsl(baseHex);
+  const cur = rgbToHsl(r, g, b);
+  const l = clamp(cur[2] + (t[2] - b0[2]), 0.02, 0.98);
+  return hslToRgb(t[0], t[1], l);
+}
+function pointInPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+const ZEKKEN_POLY = [[248, 568], [312, 575], [300, 610], [240, 600]];
+const TARE_POLY = [[135, 574], [315, 574], [310, 690], [135, 690]];
+const TARE_POLY_ARML = [[240, 555], [315, 555], [310, 650], [240, 650]];
+const TENUGUI_BOX = { x0: 88, y0: 95, x1: 114, y1: 190 };
+const HIMO_BAND_HEAD = { x: 106, y0: 130, y1: 295 };
+const HIMO_BAND_TORSO = { x0: 90, x1: 170, y0: 269, y1: 440 };
+const BACK_ZONES = {
+  back: { men: [120, 320], keikogi: [320, 555], hakama: [555, 1080] },
+  backWindup: { men: [240, 360], keikogi: [360, 575], hakama: [575, 1025] },
+  backJodan: { men: [275, 400], keikogi: [400, 565], hakama: [565, 1041] }
+};
+const POV_TSUBA = { cx: 430, cy: 228, rx: 70, ry: 35 }; // đĩa tsuba (đo bằng mắt + PIL)
+const POV_TSUKA = { x0: 400, y0: 220, x1: 580, y1: 400 };
+
+// Tô 1 ImageData theo part + màu loadout đã resolve (items.js).
+// data: ImageData (browser) hoặc {data:Uint8ClampedArray,width,height} (node test).
+// Trả về số pixel đã đổi màu.
+function tintImageData(imgData, w, h, part, colors) {
+  const d = imgData.data;
+  let changed = 0;
+  const isZekkenPart = (part === 'legs' || part === 'armL');
+  // --- Tenugui (head): tô TRƯỚC, dùng mask trắng gốc để không lan ---
+  if (part === 'head' && colors.tenugui && colors.tenugui !== 'blue') {
+    const B = TENUGUI_BOX;
+    const pat = colors.tenugui === 'red' ? '#c22' : '#f2ede4';
+    const white = new Uint8Array((B.x1 - B.x0 + 1) * (B.y1 - B.y0 + 1));
+    for (let y = B.y0; y <= B.y1; y++) {
+      for (let x = B.x0; x <= B.x1; x++) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] > 8) {
+          const hsv = rgbToHsv(d[i], d[i + 1], d[i + 2]);
+          if (hsv[1] < 0.22 && hsv[2] > 0.78) white[(y - B.y0) * (B.x1 - B.x0 + 1) + (x - B.x0)] = 1;
+        }
+      }
+    }
+    for (let y = B.y0; y <= B.y1; y++) {
+      for (let x = B.x0; x <= B.x1; x++) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] <= 8) continue;
+        const cls = classifyPixel(d[i], d[i + 1], d[i + 2], d[i + 3]);
+        const idx = (y - B.y0) * (B.x1 - B.x0 + 1) + (x - B.x0);
+        if (white[idx]) {
+          const c = hexToRgb('#f2ede4');
+          d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; changed++;
+        } else if (cls === 'cloth') {
+          // họa tiết chàm trong khăn: chỉ tô khi kề pixel trắng gốc
+          let nearWhite = false;
+          for (let dy = -1; dy <= 1 && !nearWhite; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx, ny = y + dy;
+              if (nx < B.x0 || nx > B.x1 || ny < B.y0 || ny > B.y1) continue;
+              if (white[(ny - B.y0) * (B.x1 - B.x0 + 1) + (nx - B.x0)]) { nearWhite = true; break; }
+            }
+          }
+          if (nearWhite) {
+            const c = hexToRgb(pat);
+            d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; changed++;
+          }
+        }
+      }
+    }
+  }
+  // --- Vòng chính ---
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const a = d[i + 3];
+      if (a <= 8) continue;
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const cls = classifyPixel(r, g, b, a);
+      if (cls === 'none' || cls === 'other' || cls === 'skin') continue;
+      let target = null, base = null;
+      if (isZekkenPart && colors.zekken && pointInPoly(x, y, ZEKKEN_POLY)) {
+        // panel zekken: vải chàm (cloth) + chàm đậm (armor) + chữ trắng cũ
+        // (glove) đều -> màu nền (xóa chữ cũ, giữ nếp gấp tương đối)
+        target = colors.zekken.bg;
+        base = cls === 'glove' ? TINT_BASE.glove : (cls === 'armor' ? TINT_BASE.armor : TINT_BASE.cloth);
+        if (cls !== 'cloth' && cls !== 'glove' && cls !== 'armor') continue;
+      } else if (part === 'torso') {
+        if (cls === 'armor' && x >= HIMO_BAND_TORSO.x0 && x <= HIMO_BAND_TORSO.x1 &&
+            y >= HIMO_BAND_TORSO.y0 && y <= HIMO_BAND_TORSO.y1) {
+          target = colors.himo; base = tintBase(r, g, b, cls); // dây himo trước ngực
+        } else if (y < 440) { target = colors.keikogi; base = tintBase(r, g, b, cls); }
+        else if (y < 550) { target = colors.do; base = tintBase(r, g, b, cls); }
+        else { target = colors.tare; base = tintBase(r, g, b, cls); }
+        if (cls !== 'cloth' && cls !== 'armor') continue;
+      } else if (part === 'head') {
+        if (cls === 'armor' && x < HIMO_BAND_HEAD.x && y >= HIMO_BAND_HEAD.y0 && y <= HIMO_BAND_HEAD.y1) {
+          target = colors.himo; base = tintBase(r, g, b, cls); // dây himo
+        } else { target = colors.men; base = tintBase(r, g, b, cls); }
+        if (cls !== 'cloth' && cls !== 'armor') continue;
+      } else if (part === 'legs') {
+        if (pointInPoly(x, y, TARE_POLY)) { target = colors.tare; base = tintBase(r, g, b, cls); }
+        else { target = colors.hakama; base = tintBase(r, g, b, cls); }
+        if (cls !== 'cloth' && cls !== 'armor') continue;
+      } else if (part === 'legs_jodan') {
+        target = colors.hakama; base = tintBase(r, g, b, cls);
+        if (cls !== 'cloth' && cls !== 'armor') continue;
+      } else if (part === 'armL') {
+        if (pointInPoly(x, y, TARE_POLY_ARML)) { target = colors.tare; base = tintBase(r, g, b, cls); }
+        else if (cls === 'glove') { target = colors.kote; base = TINT_BASE.glove; }
+        else if (cls === 'armor') { target = colors.do; base = tintBase(r, g, b, cls); }
+        else if (cls === 'cloth') { target = colors.keikogi; base = TINT_BASE.cloth; }
+        else continue;
+      } else if (part === 'armR') {
+        if (cls === 'glove') { target = colors.kote; base = TINT_BASE.glove; }
+        else if (cls === 'armor') { target = colors.do; base = tintBase(r, g, b, cls); }
+        else if (cls === 'cloth') { target = colors.keikogi; base = TINT_BASE.cloth; }
+        else continue;
+      } else if (part === 'back' || part === 'backWindup' || part === 'backJodan') {
+        const z = BACK_ZONES[part];
+        if (cls === 'bamboo') { target = colors.bamboo; base = TINT_BASE.bamboo; }
+        else if (cls === 'armor' && x >= 225 && x <= 300 && y >= z.men[1] && y < z.keikogi[1]) {
+          target = colors.himo; base = tintBase(r, g, b, cls); // dây himo sau lưng
+        } else if (y < z.men[1]) { target = colors.men; base = tintBase(r, g, b, cls); }
+        else if (y < z.keikogi[1]) { target = colors.keikogi; base = tintBase(r, g, b, cls); }
+        else { target = colors.hakama; base = tintBase(r, g, b, cls); }
+        if (cls !== 'cloth' && cls !== 'armor' && cls !== 'bamboo') continue;
+      } else if (part === 'povHands') {
+        const inTsuba = ((x - POV_TSUBA.cx) / POV_TSUBA.rx) * ((x - POV_TSUBA.cx) / POV_TSUBA.rx) +
+          ((y - POV_TSUBA.cy) / POV_TSUBA.ry) * ((y - POV_TSUBA.cy) / POV_TSUBA.ry) <= 1;
+        // Đĩa tsuba: tô đỏ, TRỪ găng tay/da người đè lên đĩa.
+        if (inTsuba && colors.tsuba && cls !== 'glove' && cls !== 'skin') { target = colors.tsuba; base = '#b08d3e'; }
+        else if (x >= POV_TSUKA.x0 && x <= POV_TSUKA.x1 && y >= POV_TSUKA.y0 && y <= POV_TSUKA.y1 && cls === 'leather' && colors.tsuka) {
+          target = colors.tsuka; base = TINT_BASE.leather;
+        } else if (cls === 'cloth') { target = colors.keikogi; base = TINT_BASE.cloth; }
+        else if (cls === 'glove') { target = colors.kote; base = TINT_BASE.glove; }
+        else if (cls === 'bamboo') { target = colors.bamboo; base = TINT_BASE.bamboo; }
+        else continue;
+      } else if (part === 'shinai') {
+        const fx = x / w;
+        if (fx < 0.22) {
+          if (cls === 'leather' && colors.tsuka) { target = colors.tsuka; base = TINT_BASE.leather; }
+          else continue;
+        } else if (fx < 0.27) {
+          if (colors.tsuba) { target = colors.tsuba; base = '#3a2a1a'; }
+          else continue;
+        } else if (fx > 0.96) {
+          if (colors.sakigawa) { target = colors.sakigawa; base = TINT_BASE.bamboo; }
+          else continue;
+        } else {
+          if (cls === 'bamboo') { target = colors.bamboo; base = TINT_BASE.bamboo; }
+          else continue;
+        }
+      } else continue;
+      if (!target) continue;
+      const c = remapColor(r, g, b, target, base);
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+      changed++;
+    }
+  }
+  return changed;
+}
+// Vẽ chữ tên + đạo trường lên panel zekken (canvas 2D, sau khi tô).
+// ctx: context của canvas part legs/armL (hệ half 560x1120).
+function paintZekkenText(ctx, colors) {
+  if (!colors.zekken) return;
+  const z = colors.zekken;
+  ctx.save();
+  if (z.border) {
+    ctx.strokeStyle = z.border; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(248, 568); ctx.lineTo(312, 575); ctx.lineTo(300, 610); ctx.lineTo(240, 600);
+    ctx.closePath(); ctx.stroke();
+  }
+  ctx.translate(275, 588);
+  ctx.rotate(6 * Math.PI / 180);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = z.text;
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText(colors.playerName || 'Bạn', 0, -1);
+  ctx.font = '8px sans-serif';
+  ctx.fillText(colors.club || 'Kendo Fight', 0, 11);
+  ctx.restore();
+}
 
 const STRIKE_T = { men: 0.55, kote: 0.18, do: 0.38, tsuki: -0.02 };
 
@@ -333,8 +631,9 @@ function Renderer(canvas, opts) {
   this.canvas = canvas || null;
   this.ctx = canvas ? canvas.getContext('2d') : null;
   this.opts = opts || {};
-  this.base = this.opts.base || '../art/';
+  this.base = this.opts.base || null; // tự dò trong load(): 'art/' rồi '../art/'
   this.loaded = false;
+  this.lift = 0; // A8: nâng mặt đất (px canvas) trên màn ngang điện thoại — chân không bị cụm nút che; 0 = desktop
   this.parts = {};   // p1/p2 -> {head,torso,legs,legs_jodan,armR,armL}
   this.shinai = null;
   this.ots = {};     // back, backWindup, backJodan, front, frontWu, frontJodan, povHands
@@ -361,28 +660,88 @@ Renderer.prototype._loadHalf = async function (src) {
   return c;
 };
 
+// Clone 1 canvas (bản làm việc để tô, bản gốc giữ nguyên để tô lại).
+Renderer.prototype._cloneCanvas = function (c) {
+  if (!c) return null;
+  const n = document.createElement('canvas');
+  n.width = c.width; n.height = c.height;
+  n.getContext('2d').drawImage(c, 0, 0);
+  return n;
+};
+
 Renderer.prototype.load = async function () {
   if (typeof document === 'undefined') return false;
+  // Đường dẫn art theo layout — KHÔNG dò bằng request (mọi request 404
+  // đều ghi lỗi console): suy từ vị trí trang.
+  // - Bản deploy (Pages project site /kendo-fight/, user site, mọi subpath):
+  //   art/ CẠNH index.html -> 'art/'.
+  // - Layout dev cũ: trang ở .../game/index.html, art/ ở '../art/'.
+  // (Gốc lỗi live: '../art/' từ trang ở subpath /kendo-fight/ trỏ ra khỏi
+  //  subpath -> /art/... 404, trong khi nền 'assets/...' không có '..'
+  //  nên vẫn hiện — nhân vật mất, mọi thứ khác chạy.)
+  if (!this.base) {
+    const inGameDir = /(^|\/)game\/[^/]*$/.test(window.location.pathname);
+    this.base = inGameDir ? '../art/' : 'art/';
+  }
   const B = this.base;
+  // A7: giữ bản gốc pristine (partsOrig/otsOrig/shinaiOrig) để tô lại
+  // mỗi lần đổi đồ; bản làm việc (parts/ots/shinai) là clone để tô.
+  // OTS/POV cũng về half-size như parts (vẫn >2x kích thước vẽ).
+  this.partsOrig = {}; this.otsOrig = {};
   for (const key of ['p1', 'p2']) {
     const P = {};
     for (const part of ['head', 'torso', 'legs', 'legs-jodan', 'armR', 'armL']) {
       P[part.replace('-', '_')] = await this._loadHalf(B + 'parts/' + key + '-' + part + '.png');
     }
-    this.parts[key] = P;
+    this.partsOrig[key] = P;
+    const W = {};
+    for (const part of Object.keys(P)) W[part] = this._cloneCanvas(P[part]);
+    this.parts[key] = W;
   }
-  this.shinai = await this._loadHalf(B + 'shinai-keyed.png');
+  this.shinaiOrig = await this._loadHalf(B + 'shinai-keyed.png');
+  this.shinai = this._cloneCanvas(this.shinaiOrig);
   const otsFiles = {
     back: 'back-keyed.png', backWindup: 'p1-back-windup-keyed.png',
     backJodan: 'p1-back-jodan-keyed.png', front: 'front-keyed.png',
     frontWu: 'front_wu-keyed.png', frontJodan: 'p2-front-jodan-keyed.png',
     povHands: 'pov-hands-keyed.png'
   };
-  for (const k of Object.keys(otsFiles)) this.ots[k] = await this._loadImage(B + otsFiles[k]);
+  for (const k of Object.keys(otsFiles)) {
+    this.otsOrig[k] = await this._loadHalf(B + otsFiles[k]);
+    this.ots[k] = this._cloneCanvas(this.otsOrig[k]);
+  }
   this.bg.ots = await this._loadImage('assets/dojo-ots.png');
   this.bg.side = await this._loadImage('assets/dojo-side.png');
   this.loaded = true;
   return true;
+};
+
+// A7: tô loadout lên bản làm việc (chỉ P1; P2 giữ art gốc).
+// colors: kết quả items.js resolveColors(loadout). Trả về tổng số
+// pixel đã đổi (0 nếu chưa load / không có document).
+Renderer.prototype.applyLoadout = function (loadout, colors) {
+  if (typeof document === 'undefined' || !this.loaded || !this.partsOrig || !colors) return 0;
+  this.loadout = loadout || null;
+  let total = 0;
+  const tintCanvas = (orig, work, part) => {
+    if (!orig || !work) return;
+    const ctx = work.getContext('2d');
+    ctx.drawImage(orig, 0, 0);
+    const img = ctx.getImageData(0, 0, work.width, work.height);
+    total += tintImageData(img, work.width, work.height, part, colors);
+    ctx.putImageData(img, 0, 0);
+    if (part === 'legs' || part === 'armL') paintZekkenText(ctx, colors);
+  };
+  const P = this.partsOrig.p1, W = this.parts.p1;
+  for (const part of ['head', 'torso', 'legs', 'legs_jodan', 'armL', 'armR']) {
+    tintCanvas(P[part], W[part], part);
+  }
+  tintCanvas(this.shinaiOrig, this.shinai, 'shinai');
+  tintCanvas(this.otsOrig.back, this.ots.back, 'back');
+  tintCanvas(this.otsOrig.backWindup, this.ots.backWindup, 'backWindup');
+  tintCanvas(this.otsOrig.backJodan, this.ots.backJodan, 'backJodan');
+  tintCanvas(this.otsOrig.povHands, this.ots.povHands, 'povHands');
+  return total;
 };
 
 /* Vẽ 1 thanh shinai ngắn (shoto) tại (x,y) — dùng cho OTS/POV nitou,
@@ -569,8 +928,9 @@ Renderer.prototype.layout = function (view, match, strafe) {
   const W = this.canvas.width, H = this.canvas.height;
   const d = match.dist();
   const st = strafe || 0;
+  const lift = this.lift || 0; // A8: chỉ nâng P1 (OTS/POV) + mặt đất side một chút — P2 xa không cần nâng (nâng nữa thì đầu chui vào HUD)
   if (view === 'side') {
-    const groundY = H * 0.84;
+    const groundY = H * 0.84 - lift * 0.2;
     const h = H * 0.62;
     const x1 = 90 + ((match.p1.x - 70) / 820) * (W - 180);
     const x2 = 90 + ((match.p2.x - 70) / 820) * (W - 180);
@@ -579,7 +939,7 @@ Renderer.prototype.layout = function (view, match, strafe) {
   if (view === 'pov') {
     const p2h = H * 1.25;
     const p2y = H * 1.02;
-    return { p1: { x: W / 2, y: H, h: H * 0.46 }, p2: { x: W / 2 + st * 20, y: p2y, h: p2h }, groundY: H };
+    return { p1: { x: W / 2, y: H - lift, h: H * 0.46 }, p2: { x: W / 2 + st * 20, y: p2y, h: p2h }, groundY: H };
   }
   // OTS: P1 cố định đáy màn hình ~330px/720; P2 scale + y theo dist
   const p1h = H * 0.46;
@@ -591,7 +951,7 @@ Renderer.prototype.layout = function (view, match, strafe) {
   p2h = clamp(p2h, 90, H * 0.95);
   const p2feet = H * 0.55 + ((460 - d) / 405) * H * 0.25;
   return {
-    p1: { x: W / 2 + st * 26, y: H + 8, h: p1h },
+    p1: { x: W / 2 + st * 26, y: H + 8 - lift, h: p1h },
     p2: { x: W / 2 + st * 20, y: p2feet, h: p2h },
     groundY: p2feet
   };
@@ -602,6 +962,7 @@ Renderer.prototype.draw = function (view, match, fx) {
   const W = this.canvas.width, H = this.canvas.height;
   if (!ctx) return;
   fx = fx || {};
+  const lift = this.lift || 0; // A8: xem layout() — nâng mặt đất trên màn ngang điện thoại
   const L = this.layout(view, match, fx.strafe || 0);
   ctx.clearRect(0, 0, W, H);
   this._drawBackdrop(W, H, view === 'side');
@@ -633,17 +994,19 @@ Renderer.prototype.draw = function (view, match, fx) {
       ? (this.ots.frontWu || this.ots.front)
       : (p2.kamae === 'jodan' ? (this.ots.frontJodan || this.ots.front) : this.ots.front);
     if (img) {
-      const w = L.p2.h * (img.naturalWidth / img.naturalHeight);
+      const w = L.p2.h * imgAspect(img);
       ctx.drawImage(img, L.p2.x - w / 2, L.p2.y - L.p2.h, w, L.p2.h);
     }
     if (this.ots.povHands) {
       const hw = W * 0.62;
-      const hh = hw * (this.ots.povHands.naturalHeight / this.ots.povHands.naturalWidth);
-      ctx.drawImage(this.ots.povHands, (W - hw) / 2, H - hh * 0.92, hw, hh);
+      const hh = hw * (1 / imgAspect(this.ots.povHands));
+      ctx.drawImage(this.ots.povHands, (W - hw) / 2, H - hh * 0.92 - lift, hw, hh);
     }
     // Nitou POV: tay trái cầm shoto — grip sát găng tay trái của ảnh
-    // povHands (0.34W, 0.82H), lưỡi chĩa lên hơi trái về phía đối thủ.
-    if (match.p1.style === 'nitou') this._drawShotoOverlay(W * 0.34, H * 0.82, -100, W * 0.28);
+    // povHands (0.38W, 0.78H), lưỡi chĩa lên hơi trái về phía đối thủ.
+    // Dài chỉ 0.16W: kiếm chĩa dọc hướng nhìn nên bị foreshorten mạnh
+    // (0.28W trông như cột dọc cắm đất).
+    if (match.p1.style === 'nitou') this._drawShotoOverlay(W * 0.38, H * 0.78 - lift, -100, W * 0.16);
   } else {
     // OTS — pose-swap ảnh back/front
     const p1 = match.p1, p2 = match.p2;
@@ -652,7 +1015,7 @@ Renderer.prototype.draw = function (view, match, fx) {
       ? (this.ots.frontWu || this.ots.front)
       : (p2.kamae === 'jodan' ? (this.ots.frontJodan || this.ots.front) : this.ots.front);
     if (img2) {
-      w2 = L.p2.h * (img2.naturalWidth / img2.naturalHeight);
+      w2 = L.p2.h * imgAspect(img2);
       ctx.drawImage(img2, L.p2.x - w2 / 2, L.p2.y - L.p2.h, w2, L.p2.h);
     }
     let w1 = 0;
@@ -660,7 +1023,7 @@ Renderer.prototype.draw = function (view, match, fx) {
       ? (this.ots.backWindup || this.ots.back)
       : (p1.kamae === 'jodan' ? (this.ots.backJodan || this.ots.back) : this.ots.back);
     if (img1) {
-      w1 = L.p1.h * (img1.naturalWidth / img1.naturalHeight);
+      w1 = L.p1.h * imgAspect(img1);
       ctx.drawImage(img1, L.p1.x - w1 / 2, L.p1.y - L.p1.h, w1, L.p1.h);
     }
     // Nitou: ảnh tĩnh chỉ có 1 kiếm — vẽ thêm shoto ở tay trái
@@ -676,14 +1039,14 @@ Renderer.prototype.draw = function (view, match, fx) {
   if (fx.blockAt) this.drawBlockStar(fx.blockAt.x, fx.blockAt.y);
   // Chữ to giữa màn hình (fx.bigText {text, sub, color})
   if (fx.bigText) this.drawBigText(fx.bigText.text, fx.bigText.sub, fx.bigText.color);
-  // Replay label
+  // Replay label (A8: nâng theo lift để không bị cụm nút cảm ứng che)
   if (fx.replayLabel) {
     ctx.textAlign = 'center';
     ctx.font = 'bold 22px sans-serif';
     ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-    ctx.strokeText(fx.replayLabel, W / 2, H - 18);
+    ctx.strokeText(fx.replayLabel, W / 2, H - 18 - lift);
     ctx.fillStyle = '#a67c00';
-    ctx.fillText(fx.replayLabel, W / 2, H - 18);
+    ctx.fillText(fx.replayLabel, W / 2, H - 18 - lift);
   }
   this.drawFloaters(match, L, view);
   this.drawParticles(match, L, view);
@@ -783,6 +1146,10 @@ Renderer.prototype.drawBigText = function (text, sub, color) {
 
 return {
   poseParams, clipFor, CLIPS, Renderer,
-  CFG, SHINAI, PART_W, PART_H
+  CFG, SHINAI, PART_W, PART_H,
+  tint: {
+    hexToHsl, hexToRgb, rgbToHsl, rgbToHsv, hslToRgb, classifyPixel, remapColor, tintBase,
+    tintImageData, paintZekkenText, pointInPoly, ZEKKEN_POLY, TARE_POLY, TINT_BASE
+  }
 };
 });
