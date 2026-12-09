@@ -56,7 +56,7 @@ const RANKS = [
   { name: '1 Dan', reaction: 0.24, aggression: 0.65, parry: 0.55, feint: 0.30, seme: 0.55, punish: 0.80, speed: 1.05 },
   { name: '3 Dan', reaction: 0.17, aggression: 0.75, parry: 0.65, feint: 0.40, seme: 0.65, punish: 0.90, speed: 1.10 }
 ];
-const AI_NAMES = ['Black Dragon', 'White Crane', 'Iron Tiger', 'Silent Wolf', 'Golden Phoenix'];
+const AI_NAMES = ['Rồng Đen', 'Hạc Trắng', 'Hổ Sắt', 'Sói Lặng', 'Phượng Vàng'];
 const DEFAULT_SWORD = { timeMult: 1, perfectMult: 1 };
 
 function makeFighter(cfg) {
@@ -70,6 +70,12 @@ function makeFighter(cfg) {
     style: 'ittou',   // ittou | nitou — chọn trước trận, khóa trong trận (A6)
     parryActive: 0, parryCd: 0, counterT: 0,
     kuzushiT: 0, sukiT: 0, semeHoldT: 0, semeDealt: 0,
+    // A31 seme sâu (SEME-STUDY): đường giữa + bài ép + phản ứng bị ép
+    kensenOff: 0, kensenOffDir: 1, semeTech: null, semeStepT: 0,
+    reactKind: null, reactT: 0, reactCd: 0, reactStage: 0,
+    counterTech: null, osaePinnedT: 0, lastMove: 0, makiSide: 0,
+    haraiCount: 0, osaeCount: 0, makiCount: 0,
+    hikibanaCount: 0, hikiCount: 0, uchiotoshiCount: 0,
     feintBonusT: 0, feintBait: null, lastFeint: null,
     guardTarget: null, guardT: 0,
     fumikomiT: 0, dashT: 0, dashDir: 0,
@@ -223,6 +229,8 @@ function createMatch(opts) {
       f.parryActive = 0; f.counterT = 0; f.kuzushiT = 0; f.sukiT = 0;
       f.feintBonusT = 0; f.feintBait = null; f.guardTarget = null; f.guardT = 0;
       f.fumikomiT = 0; f.dashT = 0; f.semeHoldT = 0; f.semeGauge = 0; f.hitFlash = 0;
+      f.kensenOff = 0; f.semeTech = null; f.reactKind = null; f.reactT = 0;
+      f.reactStage = 0; f.counterTech = null; f.osaePinnedT = 0; f.makiSide = 0;
     });
   }
   m.resetPositions = resetPositions;
@@ -246,6 +254,8 @@ function createMatch(opts) {
       kamaeTime: Object.assign({}, f.kamaeTime),
       moveFwdT: f.moveFwdT, moveBackT: f.moveBackT,
       semeCount: f.semeCount, kuzushiCount: f.kuzushiCount, feintCount: f.feintCount,
+      haraiCount: f.haraiCount, osaeCount: f.osaeCount, makiCount: f.makiCount,
+      hikibanaCount: f.hikibanaCount, hikiCount: f.hikiCount, uchiotoshiCount: f.uchiotoshiCount,
       parrySuccess: f.parrySuccess, parryCounter: f.parryCounter,
       semeDealt: f.semeDealt
     };
@@ -313,19 +323,32 @@ function createMatch(opts) {
     if (isNitou && !isShoto) windup *= 0.9;                     // daito 1 tay nhanh hơn chút
     if (f.counterT > 0) windup *= 0.55;                          // phản đòn nhanh hơn
     if (f.feintBonusT > 0) windup *= 0.85;                       // sau feint đánh nhanh hơn
+    // A31 osae: bị ghim kiếm thì men/tsuki triển khai chậm (diệt kĩ)
+    if (f.osaePinnedT > 0 && (type === 'men' || type === 'tsuki')) windup *= 1.3;
+    // A31 hiki-waza: đánh khi lùi ra từ tầm gần (tsubazeriai/chika)
+    const isHiki = f.lastMove < 0 && m.dist() < 140 && type !== 'tsuki';
+    if (isHiki) { windup *= 0.9; f.hikiCount++; }
+    // A31 hikibana: đối thủ bị seme ép nâng kensen -> kote lộ
+    const isHikibana = type === 'kote' && opp.reactKind === 'raise' && opp.reactT > 0;
+    if (isHikibana) f.hikibanaCount++;
     windup *= tm(f);                                             // hệ số kiếm
     f.stamina = Math.max(0, f.stamina - s.cost);
     f.state = 'windup'; f.stateT = 0; f.stateDur = windup;
     f.strike = {
       type, windup, startT: m.timeSec,
       isCounter: f.counterT > 0,
-      isDebana: opp.state === 'windup' && opp.stateT < DEBANA_WINDOW * pm(f) * (isShoto ? 0.8 : 1),
+      // Debana: đối thủ vừa khởi đòn, hoặc vừa khởi harai/maki (shikake)
+      isDebana: (opp.state === 'windup' && opp.stateT < DEBANA_WINDOW * pm(f) * (isShoto ? 0.8 : 1))
+        || (opp.state === 'semeTech' && opp.stateT < DEBANA_WINDOW * pm(f)),
+      isHiki, isHikibana,
+      counterTech: f.counterT > 0 ? f.counterTech : null,
+      centerOff: opp.kensenOff,
       isShoto, isDaito: isNitou && !isShoto,
       feintBait: f.lastFeint || null,
       landed: false
     };
     if (f.counterT > 0) { f.parryCounter++; emit({ kind: 'counter', fighter: sideOf(f), type }); }
-    f.counterT = 0;
+    f.counterT = 0; f.counterTech = null;
     f.strikesUsed[type]++;
     emit({ kind: 'strike', fighter: sideOf(f), type, kamae: f.kamae, windup });
     sound('whoosh', 0.7);
@@ -342,15 +365,84 @@ function createMatch(opts) {
     f.feintCount++;
     const opp = other(f);
     opp.composure = Math.max(0, opp.composure - 8);
+    // A31: đòn giả kéo kensen đối thủ lệch về phía mục tiêu giả
+    opp.kensenOff = Math.max(opp.kensenOff, 0.35);
+    opp.kensenOffDir = type === 'do' ? -1 : 1;
     if (opp.isAI && opp.ai && !opp.ai.dummy) {
       const r = Math.random();
       if (r < 0.55) { opp.guardTarget = type; opp.guardT = 1.0; }
       else if (r < 0.8) { opp.ai.retreatT = 0.5; }
     }
-    addFloater(f.x + f.dir * 60, FLOOR_Y - 190, 'Feint!  フェイント', '#a67c00', 20);
+    addFloater(f.x + f.dir * 60, FLOOR_Y - 190, 'Đòn giả!', '#a67c00', 20);
     emit({ kind: 'feint', fighter: sideOf(f), bait: type });
     sound('whoosh', 1);
     return { ok: true, feint: true };
+  };
+
+  /* A31 Harai 払い (Shift+Đỡ): gạt shinai đối thủ khỏi đường giữa rồi
+     đánh ngay. Chỉ hiệu quả ở tầm hai kiếm chạm nhau (≤300); gạt hụt
+     ở toma tự lộ suki. Phá được seme của đối thủ. */
+  m.doHarai = function (f) {
+    if (!canAct(f)) return { ok: false, reason: 'busy' };
+    if (f.semeGauge < 15 && !semeHeld(f)) return { ok: false, reason: 'no-gauge' };
+    if (f.stamina < 8) return { ok: false, reason: 'no-stamina' };
+    const opp = other(f);
+    f.stamina = Math.max(0, f.stamina - 8);
+    f.semeGauge = Math.max(0, f.semeGauge - 15);
+    f.state = 'semeTech'; f.semeTech = 'harai'; f.stateT = 0; f.stateDur = 0.34;
+    f.haraiCount++;
+    const hit = m.dist() <= 300 && opp.state !== 'hit' && opp.state !== 'zanshin';
+    if (hit) {
+      opp.kensenOff = 1; opp.kensenOffDir = m.rng() < 0.5 ? -1 : 1;
+      opp.composure = Math.max(0, opp.composure - 10);
+      opp.guardTarget = null; opp.guardT = 0;
+      if (opp.state === 'seme') { // phá seme: người bị gạt lộ suki
+        opp.state = 'idle'; opp.stateT = 0; opp.semeHoldT = 0; opp.sukiT = Math.max(opp.sukiT, 0.5);
+        if (opp.ai) opp.ai.semeHeldAI = false;
+      }
+      f.counterT = 0.7; f.counterTech = 'harai';
+      addFloater(opp.x, FLOOR_Y - 200, 'Harai! 払い — Gạt kiếm!', '#a67c00', 20);
+      burst((f.x + opp.x) / 2, FLOOR_Y - 130, '#a67c00', 8);
+      sound('clang', 0.9);
+    } else {
+      f.sukiT = Math.max(f.sukiT, 0.6);
+      addFloater(f.x, FLOOR_Y - 190, 'Harai hụt — quá xa!', '#c0392b', 16);
+      sound('whoosh', 0.6);
+    }
+    emit({ kind: 'harai', fighter: sideOf(f), hit });
+    return { ok: true, hit };
+  };
+
+  /* A31 Maki 巻き (Shift+đi vòng): quấn kiếm quanh kiếm đối thủ, bước
+     chéo chiếm đường giữa. Lệch tâm lâu hơn harai, tốn gauge hơn. */
+  m.doMaki = function (f, side) {
+    if (!canAct(f)) return { ok: false, reason: 'busy' };
+    if (f.semeGauge < 20 && !semeHeld(f)) return { ok: false, reason: 'no-gauge' };
+    if (f.stamina < 10) return { ok: false, reason: 'no-stamina' };
+    const opp = other(f);
+    f.stamina = Math.max(0, f.stamina - 10);
+    f.semeGauge = Math.max(0, f.semeGauge - 20);
+    f.state = 'semeTech'; f.semeTech = 'maki'; f.stateT = 0; f.stateDur = 0.42;
+    f.makiSide = side || 1;
+    f.makiCount++;
+    const hit = m.dist() <= 280 && opp.state !== 'hit' && opp.state !== 'zanshin';
+    if (hit) {
+      f.x += f.dir * 18; // bước chéo vào khi quấn
+      opp.kensenOff = Math.max(opp.kensenOff, 0.85);
+      opp.kensenOffDir = f.makiSide;
+      opp.composure = Math.max(0, opp.composure - 8);
+      opp.guardTarget = null; opp.guardT = 0;
+      f.counterT = 0.8; f.counterTech = 'maki';
+      addFloater(opp.x, FLOOR_Y - 200, 'Maki! 巻き — Quấn kiếm!', '#a67c00', 20);
+      burst((f.x + opp.x) / 2, FLOOR_Y - 130, '#a67c00', 8);
+      sound('clang', 0.8);
+    } else {
+      f.sukiT = Math.max(f.sukiT, 0.6);
+      addFloater(f.x, FLOOR_Y - 190, 'Maki hụt — quá xa!', '#c0392b', 16);
+      sound('whoosh', 0.6);
+    }
+    emit({ kind: 'maki', fighter: sideOf(f), hit, side: f.makiSide });
+    return { ok: true, hit };
   };
 
   m.doParry = function (f) {
@@ -360,7 +452,7 @@ function createMatch(opts) {
     // Cửa sổ đỡ 0.37s = tư thế 0.32s + 0.05s (1 frame tối đa): parry cùng
     // game-instant với lúc đòn khởi vẫn đỡ được, không thua race frame-boundary
     // (parryActive 0.32s bằng đúng windup men 0.32s nên hết đúng lúc resolve).
-    f.parryActive = 0.37; f.parryCd = 0.9;
+    f.parryActive = 0.37; f.parryCd = 0.9; f.parryStartT = m.timeSec;
     sound('whoosh', 0.5);
     return { ok: true };
   };
@@ -395,7 +487,41 @@ function createMatch(opts) {
     return { ok: true };
   };
 
-  function updateSeme(f, opp, dt) {
+  /* A31: phản ứng bị ép — composure qua ngưỡng 65/40 thì người bị ép
+     buộc động (nâng kensen / lùi / guard), mỗi kiểu lộ một suki khác. */
+  function pressureReaction(f, opp) {
+    if (opp.reactCd > 0 || opp.state === 'hit' || opp.state === 'zanshin') return;
+    const stage = opp.composure <= 40 ? 2 : (opp.composure <= 65 ? 1 : 0);
+    if (stage <= opp.reactStage) return;
+    opp.reactStage = stage;
+    opp.reactCd = 2.2;
+    let kind;
+    if (opp.isAI && opp.ai && !opp.ai.dummy) {
+      const r = m.rng(), rk = opp.ai.rankIdx;
+      // Hạng thấp: nâng/lùi; hạng cao: guard đúng mục tiêu hơn
+      if (rk >= 3) kind = r < 0.55 ? 'guard' : (r < 0.8 ? 'raise' : 'retreat');
+      else if (rk >= 1) kind = r < 0.4 ? 'raise' : (r < 0.7 ? 'guard' : 'retreat');
+      else kind = r < 0.5 ? 'raise' : 'retreat';
+    } else {
+      kind = 'raise'; // người chơi: kensen bị nâng, thấy rõ mình bị ép
+    }
+    opp.reactKind = kind;
+    if (kind === 'raise') {
+      opp.reactT = 0.9; opp.guardTarget = 'men'; opp.guardT = 0.9;
+      addFloater(opp.x, FLOOR_Y - 205, 'Kensen bị nâng!', '#c0392b', 16);
+    } else if (kind === 'retreat') {
+      opp.reactT = 0.7;
+      if (opp.ai) { opp.ai.retreatT = 0.5; }
+      addFloater(opp.x, FLOOR_Y - 205, 'Bị ép lùi!', '#c0392b', 16);
+    } else {
+      opp.reactT = 1.0;
+      opp.guardTarget = pickAttack(f, opp); opp.guardT = 1.0;
+      addFloater(opp.x, FLOOR_Y - 205, 'Đỡ ' + STRIKES[opp.guardTarget].name + '!', '#c0392b', 16);
+    }
+    emit({ kind: 'pressure_react', fighter: sideOf(opp), by: sideOf(f), react: kind });
+  }
+
+  function updateSeme(f, opp, dt, mv) {
     const holding = semeHeld(f);
     if (holding && f.state === 'idle' && m.phase === 'fight' && !m.paused) {
       f.state = 'seme'; f.stateT = 0;
@@ -403,18 +529,49 @@ function createMatch(opts) {
       emit({ kind: 'seme', fighter: sideOf(f) });
     }
     if (f.state === 'seme') {
-      if (!holding) { f.state = 'idle'; f.stateT = 0; f.semeHoldT = 0; return; }
+      if (!holding) { f.state = 'idle'; f.stateT = 0; f.semeHoldT = 0; f.semeTech = null; return; }
       f.semeHoldT += dt;
       f.semeGauge = clamp(f.semeGauge + dt * 42, 0, 100);
       f.stamina = Math.max(0, f.stamina - dt * 6);
-      const z = maaiZoneOf(m.dist(), f.kamae);
-      const drain = (z === 'issoku' ? 16 : (z === 'chika' ? 12 : 8)) * (f.stamina < 25 ? 0.6 : 1)
+      const d = m.dist();
+      const z = maaiZoneOf(d, f.kamae);
+      let drain = (z === 'issoku' ? 16 : (z === 'chika' ? 12 : 8)) * (f.stamina < 25 ? 0.6 : 1)
         * (f.style === 'nitou' ? 1.3 : 1); // nitou seme mạnh hơn (2 kiếm ép 2 hướng)
+      /* A31 Osae 押さえ: giữ seme + tiến ở tầm gần = đè/ghim kiếm đối
+         thủ xuống, ép thân đẩy lùi (tai-atari ở tsubazeriai). */
+      const osae = mv > 0 && d < 170;
+      if (osae) {
+        if (f.semeTech !== 'osae') {
+          f.semeTech = 'osae'; f.osaeCount++;
+          addFloater(opp.x, FLOOR_Y - 200, 'Osae! 押さえ — Ghim kiếm!', '#a67c00', 18);
+          emit({ kind: 'osae', fighter: sideOf(f) });
+          sound('clang', 0.5);
+        }
+        drain *= 1.6;
+        opp.kensenOff = Math.max(opp.kensenOff, 0.7);
+        opp.kensenOffDir = 1;
+        opp.osaePinnedT = 0.25;
+        opp.x += f.dir * 22 * dt; // tai-atari đẩy lùi về jogai
+      } else if (f.semeTech === 'osae') {
+        f.semeTech = null;
+      }
+      /* A31 seme bằng chân: tiến khi giữ seme = nhịp bước okuri-ashi,
+         mỗi nhịp một xung ép (không trượt liên tục). */
+      if (mv > 0) {
+        f.semeStepT += dt;
+        if (f.semeStepT >= 0.45) {
+          f.semeStepT = 0;
+          opp.composure = Math.max(0, opp.composure - 3);
+          f.semeDealt += 3;
+          sound('step', 0.4);
+        }
+      } else f.semeStepT = 0;
       const clash = opp.state === 'seme' ? 0.45 : 1;
       opp.composure = Math.max(0, opp.composure - drain * clash * dt);
       f.semeDealt += drain * clash * dt;
+      pressureReaction(f, opp);
       if (f.semeHoldT > 2.5) {
-        f.state = 'idle'; f.stateT = 0; f.semeHoldT = 0;
+        f.state = 'idle'; f.stateT = 0; f.semeHoldT = 0; f.semeTech = null;
         f.semeGauge = 0; f.sukiT = 1.2; f.composure = Math.max(0, f.composure - 12);
         addFloater(f.x, FLOOR_Y - 180, 'Suki! 隙 — Lộ sơ hở!', '#c0392b', 18);
         emit({ kind: 'suki', fighter: sideOf(f) });
@@ -435,6 +592,7 @@ function createMatch(opts) {
     if (f.style === 'nitou' && (type === 'kote' || type === 'tsuki')) return 130;
     let r = STRIKES[type].range;
     if (f.fumikomiT > 0) r += 70;
+    if (f.strike && f.strike.isHiki) r += 40; // hiki-waza đánh khi lùi vẫn tới
     if (f.kamae === 'jodan' && type === 'men') r += 40; // katate-men tầm xa hơn
     return r;
   }
@@ -473,12 +631,24 @@ function createMatch(opts) {
       let win = COUNTER_WINDOW * pm(def);
       if (def.kamae === 'jodan') win *= 0.6;
       if (def.kamae === 'nitou') win *= 1.5;
+      /* A31 Uchi-otoshi 撃ち落とし: đỡ đúng nhịp muộn (đòn đối thủ đã
+         qua 55% windup, mình vừa bấm đỡ) -> đánh rơi kiếm họ. */
+      const uchiOtoshi = st.windup > 0 && def.parryStartT !== undefined
+        && (def.parryStartT - st.startT) > st.windup * 0.55;
+      if (uchiOtoshi) {
+        win *= 1.35;
+        att.kensenOff = Math.max(att.kensenOff, 0.9);
+        def.uchiotoshiCount++;
+        def.counterTech = 'uchi-otoshi';
+        addFloater(def.x, FLOOR_Y - 205, 'Uchi-otoshi! 撃ち落とし', '#a67c00', 19);
+      }
       def.counterT = win;
       def.parrySuccess++;
       att.composure = Math.max(0, att.composure - 10);
-      att.state = 'recover'; att.stateT = 0; att.stateDur = 0.7 * tm(att);
-      addFloater(def.x, FLOOR_Y - 190, 'Parry! 受け — Gạt được!', '#1f3a5f', 20);
-      emit({ kind: 'parry', fighter: sideOf(def), by: sideOf(att), counterWindow: win });
+      att.state = 'recover'; att.stateT = 0;
+      att.stateDur = (uchiOtoshi ? 0.85 : 0.7) * tm(att);
+      // A17: chỉ hiện bigText Blocking! ở game.js, không thêm floater trùng.
+      emit({ kind: 'parry', fighter: sideOf(def), by: sideOf(att), counterWindow: win, tech: uchiOtoshi ? 'uchi-otoshi' : null });
       sound('clang', 1);
       burst(att.x + att.dir * 70, FLOOR_Y - 120, '#1f3a5f', 8);
       return;
@@ -496,7 +666,7 @@ function createMatch(opts) {
     if (!inRange) {
       att.state = 'recover'; att.stateT = 0; att.stateDur = (s.recover + 0.35) * tm(att);
       att.whiffPunishable = true;
-      addFloater(att.x, FLOOR_Y - 190, 'Whiff — Hụt!', '#c0392b', 16);
+      addFloater(att.x, FLOOR_Y - 190, 'Hụt!', '#c0392b', 16);
       emit({ kind: 'whiff', fighter: sideOf(att), type: st.type });
       return;
     }
@@ -506,25 +676,26 @@ function createMatch(opts) {
     if (st.isShoto) {
       if (d < TSUBA_DIST) {
         att.state = 'recover'; att.stateT = 0; att.stateDur = s.recover * tm(att);
-        addFloater(att.x, FLOOR_Y - 190, 'Shoto — No point', '#c0392b', 16);
+        addFloater(att.x, FLOOR_Y - 190, 'Shoto — Không điểm', '#c0392b', 16);
         emit({ kind: 'nopoint', fighter: sideOf(att), type: st.type, reason: 'shoto-tsubazeriai' });
         return;
       }
       if (!st.isCounter && def.kuzushiT <= 0) {
         att.state = 'recover'; att.stateT = 0; att.stateDur = s.recover * tm(att);
-        addFloater(att.x, FLOOR_Y - 190, 'Shoto — No point', '#c0392b', 16);
+        addFloater(att.x, FLOOR_Y - 190, 'Shoto — Không điểm', '#c0392b', 16);
         emit({ kind: 'nopoint', fighter: sideOf(att), type: st.type, reason: 'shoto-no-control' });
         return;
       }
     }
     // 4) Tính tỉ lệ trúng
     let chance = s.hit;
-    if (st.isCounter) chance = 0.95;
-    if (st.isDebana) chance = 0.95;
-    if (def.kuzushiT > 0) chance = 1;
     if (def.sukiT > 0) chance += 0.25;
+    if (st.isHiki) chance += 0.15;
+    // A31 đường giữa: người đỡ mất tâm thì hở, người đánh mất tâm thì yếu
+    chance += 0.30 * def.kensenOff;
+    if (att.kensenOff > 0.5) chance -= 0.15;
     if (att.feintBonusT > 0 && st.feintBait && st.type !== st.feintBait) chance += 0.35;
-    if (def.guardTarget === st.type) chance -= 0.45;
+    if (def.guardTarget === st.type && def.kensenOff <= 0.6) chance -= 0.45;
     if (def.guardTarget && def.guardTarget !== st.type) chance += 0.25;
     if (att.kamae === 'jodan' && st.type === 'men') chance += 0.10;
     if (def.kamae === 'jodan' && (st.type === 'kote' || st.type === 'do')) chance += 0.15;
@@ -534,6 +705,11 @@ function createMatch(opts) {
     if (def.composure < 30) chance += 0.15;
     if (maaiZoneOf(d, att.kamae) === 'chika' && (st.type === 'kote' || st.type === 'tsuki')) chance += 0.08;
     if (att.fumikomiT > 0) chance += 0.10;
+    // Sàn tỉ lệ áp cuối: counter/debana/hikibana/kuzushi không bị guard trừ ngược
+    if (st.isCounter) chance = Math.max(chance, 0.95);
+    if (st.isDebana) chance = Math.max(chance, 0.95);
+    if (st.isHikibana) chance = Math.max(chance, 0.92);
+    if (def.kuzushiT > 0) chance = 1;
     chance = clamp(chance, 0.05, 1);
 
     if (m.rng() < chance) {
@@ -542,7 +718,7 @@ function createMatch(opts) {
       def.composure = Math.max(0, def.composure - 6);
       att.composure = Math.max(0, att.composure - 4);
       att.state = 'recover'; att.stateT = 0; att.stateDur = s.recover * tm(att);
-      addFloater(def.x, FLOOR_Y - 180, 'Đỡ được!', '#1f3a5f', 16);
+      // A17: chỉ bigText No point ở game.js, không floater trùng.
       emit({ kind: 'blocked', fighter: sideOf(def), by: sideOf(att), type: st.type });
       sound('clang', 0.7);
       burst(att.x + att.dir * 80, FLOOR_Y - 120, '#1f3a5f', 6);
@@ -552,13 +728,18 @@ function createMatch(opts) {
   function scoreIppon(att, def, st) {
     const s = STRIKES[st.type];
     let label = '';
-    if (st.feintBait && st.feintBait !== st.type) label += STRIKES[st.feintBait].name + ' feint → ';
-    else if (st.feintBait) label += 'Feint → ';
+    if (st.feintBait && st.feintBait !== st.type) label += STRIKES[st.feintBait].name + ' đòn giả → ';
+    else if (st.feintBait) label += 'Đòn giả → ';
+    if (st.counterTech === 'harai') label += 'Harai-';
+    else if (st.counterTech === 'maki') label += 'Maki-';
+    else if (st.counterTech === 'uchi-otoshi') label += 'Uchi-otoshi → ';
+    if (st.isHikibana) label += 'Hikibana-';
+    if (st.isHiki) label += 'Hiki-';
     if (st.isDebana) label += 'Debana-';
-    if (st.isCounter) label += 'Kaeshi-';
+    if (st.isCounter && !st.counterTech) label += 'Kaeshi-';
     label += s.label + ' Ippon!';
     // Phân loại PERFECT: counter (kaeshi) / debana / kuzushi
-    const perfectKind = st.isCounter ? 'counter' : (st.isDebana ? 'debana' : (def.kuzushiT > 0 ? 'kuzushi' : null));
+    const perfectKind = st.isCounter ? 'counter' : (st.isDebana ? 'debana' : (st.isHikibana ? 'hikibana' : (def.kuzushiT > 0 ? 'kuzushi' : null)));
     att.score++;
     att.state = 'zanshin'; att.stateT = 0; att.stateDur = 2.2;
     def.state = 'hit'; def.stateT = 0; def.stateDur = 2.2;
@@ -623,6 +804,18 @@ function createMatch(opts) {
       }
       if (ai.semeT > 0) { ai.semeT -= 0.12; return; }
       f.semeHeldAI = false;
+      // A31: nhả seme bằng harai/maki giành đường giữa (5 Kyu / 1 Dan+)
+      if (!ai.feintPlan && ai.rankIdx >= 1 && f.semeGauge >= 15 && Math.random() < 0.35) {
+        if (ai.rankIdx >= 3 && Math.random() < 0.4) m.doMaki(f, Math.random() < 0.5 ? -1 : 1);
+        else m.doHarai(f);
+        ai.attackCd = rand(0.4, 0.8);
+        return;
+      }
+      // A31 seme-dụ oji (3 Dan): ép ngắn rồi nhả, chờ đỡ phản đòn
+      if (ai.rankIdx >= 4 && !ai.feintPlan && Math.random() < 0.3) {
+        ai.attackCd = rand(0.5, 0.9);
+        return;
+      }
       if (ai.feintPlan) {
         const t = ai.feintPlan; ai.feintPlan = null;
         m.doStrike(f, t);
@@ -659,6 +852,32 @@ function createMatch(opts) {
     if ((opp.kuzushiT > 0 || opp.sukiT > 0) && d <= 300) {
       m.doStrike(f, pickAttack(f, opp));
       return;
+    }
+    // 3b) A31 repertoire seme theo hạng (SEME-STUDY §3.4)
+    if (f.state === 'idle' && z !== 'toma') {
+      // Hikibana-kote: người chơi bị ép nâng kensen (1 Dan trở lên dùng chắc tay)
+      if (ai.rankIdx >= 2 && opp.reactKind === 'raise' && opp.reactT > 0 && d <= 260) {
+        m.doStrike(f, 'kote'); return;
+      }
+      // Hiki-waza từ tsubazeriai: lùi ra đánh men/do
+      if (ai.rankIdx >= 2 && d < 110 && Math.random() < 0.4) {
+        f.moveDir = -1; f.lastMove = -1; ai.moveT = 0.35;
+        m.doStrike(f, Math.random() < 0.6 ? 'men' : 'do'); return;
+      }
+      // Harai phá seme người chơi / giành đường giữa (5 Kyu trở lên)
+      if (ai.rankIdx >= 1 && (opp.state === 'seme' || Math.random() < 0.10)
+          && f.semeGauge >= 15 && f.parryCd <= 0) {
+        if (m.doHarai(f).ok) { ai.attackCd = rand(0.4, 0.8); return; }
+      }
+      // Maki đổi góc (1 Dan trở lên)
+      if (ai.rankIdx >= 3 && Math.random() < 0.08 && f.semeGauge >= 20) {
+        if (m.doMaki(f, Math.random() < 0.5 ? -1 : 1).ok) { ai.attackCd = rand(0.4, 0.8); return; }
+      }
+      // Osae: áp sát chika thì giữ seme + tiến ghim kiếm (1 Kyu trở lên)
+      if (ai.rankIdx >= 2 && d < 170 && Math.random() < 0.35 && f.stamina > 30) {
+        f.semeHeldAI = true; ai.semeT = rand(0.7, 1.2); f.moveDir = 1; ai.moveT = 1.0;
+        return;
+      }
     }
     // 4) Thế thủ mình thấp -> lùi lấy lại thế
     if (f.composure < 30 && Math.random() < 0.6) { f.moveDir = -1; ai.moveT = 0.4; return; }
@@ -720,6 +939,16 @@ function createMatch(opts) {
     f.jogaiCd = Math.max(0, f.jogaiCd - dt);
     f.hitFlash = Math.max(0, f.hitFlash - dt);
     if (f.feintBonusT <= 0) f.lastFeint = null;
+    // A31: hồi đường giữa + hết phản ứng bị ép
+    f.reactT = Math.max(0, f.reactT - dt);
+    f.reactCd = Math.max(0, f.reactCd - dt);
+    f.osaePinnedT = Math.max(0, f.osaePinnedT - dt);
+    if (f.reactT <= 0) f.reactKind = null;
+    if (f.composure > 75) f.reactStage = 0;
+    if (f.osaePinnedT <= 0 && f.state !== 'windup' && f.state !== 'strike' && f.state !== 'hit') {
+      const rec = (f.composure < 30 ? 0.3 : 0.55) * dt;
+      f.kensenOff = Math.max(0, f.kensenOff - rec);
+    }
 
     const regen = f.state === 'idle' ? 9 : 5;
     f.stamina = clamp(f.stamina + regen * dt, 0, 100);
@@ -728,8 +957,6 @@ function createMatch(opts) {
 
     if (m.phase === 'fight') f.kamaeTime[f.kamae] = (f.kamaeTime[f.kamae] || 0) + dt;
 
-    updateSeme(f, opp, dt);
-
     let mv = 0;
     if (isPlayerControlled) {
       mv = f === P1 ? m.input.p1Move : m.input.p2Move;
@@ -737,6 +964,8 @@ function createMatch(opts) {
       if (f.ai.moveT > 0) f.ai.moveT -= dt;
       mv = f.moveDir || 0;
     }
+    f.lastMove = mv;
+    updateSeme(f, opp, dt, mv);
     if (mv > 0) f.moveFwdT += dt;
     else if (mv < 0) f.moveBackT += dt;
     const speed = 150 * (f.ai ? f.ai.rank.speed : 1) * (f.style === 'nitou' ? 0.92 : 1); // nitou chậm hơn chút (cầm 2 kiếm)
@@ -775,7 +1004,8 @@ function createMatch(opts) {
         if (f.stateT >= f.stateDur) { f.state = 'idle'; f.stateT = 0; f.whiffPunishable = false; }
         break;
       }
-      case 'parry': case 'feint': case 'hit': case 'zanshin': {
+      case 'parry': case 'feint': case 'hit': case 'zanshin': case 'semeTech': {
+        if (f.state === 'semeTech' && f.stateT >= f.stateDur) f.semeTech = null;
         if (f.stateT >= f.stateDur) { f.state = 'idle'; f.stateT = 0; }
         break;
       }

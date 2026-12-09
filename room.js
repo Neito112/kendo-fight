@@ -15,8 +15,8 @@
 const ORDER_5 = ['Senpo 先鋒', 'Jiho 次鋒', 'Chuken 中堅', 'Fukusho 副将', 'Taisho 大将'];
 const ORDER_3 = ['Senpo 先鋒', 'Chuken 中堅', 'Taisho 大将'];
 const MAX_PLAYERS = 10;
-const BOT_NAMES = ['Black Dragon', 'White Crane', 'Iron Tiger', 'Silent Wolf', 'Golden Phoenix',
-  'Red Leaf', 'Blue Heron', 'Grey Fox', 'Stone Ox', 'Night Hawk'];
+const BOT_NAMES = ['Rồng Đen', 'Hạc Trắng', 'Hổ Sắt', 'Sói Lặng', 'Phượng Vàng',
+  'Lá Đỏ', 'Diệc Xanh', 'Cáo Xám', 'Trâu Đá', 'Ưng Đêm'];
 
 function createRoom(opts) {
   opts = opts || {};
@@ -44,7 +44,7 @@ function createRoom(opts) {
     for (let i = 0; i < perTeam; i++) {
       const n = names && names[i];
       list.push(n ? { name: n, bot: false, rankIdx: 0 }
-                  : { name: BOT_NAMES[(prefix === 'B' ? perTeam : 0) + i] || (prefix + '-bot-' + (i + 1)), bot: true, rankIdx: 0 });
+                  : { name: BOT_NAMES[(prefix === 'B' ? perTeam : 0) + i] || (prefix + '-máy-' + (i + 1)), bot: true, rankIdx: 0 });
     }
   }
   fill(room.teamA, opts.teamA, 'A');

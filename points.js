@@ -70,11 +70,11 @@ function pointsForTeam(res) {
   // res: {bout:'win'|'draw'|'loss', teamWon:boolean, shutout:boolean, decisive:boolean}
   let delta = 0;
   const detail = [];
-  if (res.bout === 'win') { delta += 15; detail.push('Thắng bout +15'); }
-  else if (res.bout === 'draw') { delta += 5; detail.push('Hòa bout +5'); }
-  else { delta -= 8; detail.push('Thua bout −8'); }
-  if (res.shutout && res.bout === 'win') { delta += 5; detail.push('Thắng trắng bout +5'); }
-  if (res.decisive) { delta += 5; detail.push('Bout quyết định +5'); }
+  if (res.bout === 'win') { delta += 15; detail.push('Thắng lượt đấu +15'); }
+  else if (res.bout === 'draw') { delta += 5; detail.push('Hòa lượt đấu +5'); }
+  else { delta -= 8; detail.push('Thua lượt đấu −8'); }
+  if (res.shutout && res.bout === 'win') { delta += 5; detail.push('Thắng trắng lượt đấu +5'); }
+  if (res.decisive) { delta += 5; detail.push('Lượt đấu quyết định +5'); }
   if (res.teamWon) { delta += 10; detail.push('Đội thắng chung cuộc +10'); }
   return { delta, detail };
 }

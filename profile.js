@@ -18,7 +18,7 @@ const STRIKE_TYPES = ['men', 'kote', 'do', 'tsuki', 'harai'];
 function newProfile() {
   return {
     version: 1,
-    points: { single: 0, team: 0, total: 0 },
+    points: { single: 0, team: 0, study: 0, total: 0 },
     single: { wins: 0, losses: 0, draws: 0 },
     team: { wins: 0, losses: 0, draws: 0, boutsWon: 0, boutsLost: 0, boutsDrawn: 0 },
     streak: { current: 0, best: 0 },
@@ -36,7 +36,16 @@ function newProfile() {
     kamaeTime: { chudan: 0, jodan: 0, nitou: 0 },
     moveFwdT: 0, moveBackT: 0,
     totalFightSec: 0, totalStrikes: 0,
-    matchesPlayed: 0
+    matchesPlayed: 0,
+    // A20: học tập trong game — sách + thi lên đai là vòng cày cuốc,
+    // điểm thi đổ vào points.total (hạng/mở trang bị), studyPoints là
+    // điểm tích lũy riêng làm ngưỡng đăng ký thi dan như bản quiz gốc.
+    study: {
+      studyPoints: 0, passed: {}, diffPass: { easy: 0, medium: 0, hard: 0 },
+      practiceAwarded: {}, practiceCorrect: 0, shinStreak: 0, shinBest: 0,
+      advStreak90: 0, advStreak95: 0, shogo: {}, danFail: null,
+      bookPage: 1, bookRead: {}, rankAwarded: {}
+    }
   };
 }
 
@@ -66,6 +75,8 @@ function loadProfile(store) {
       out[k] = Object.assign(base[k], p[k] || {});
     });
     out.kamaeTime = Object.assign(base.kamaeTime, p.kamaeTime || {});
+    out.study = Object.assign(base.study, p.study || {});
+    out.study.diffPass = Object.assign(base.study.diffPass, (p.study || {}).diffPass || {});
     return out;
   } catch (e) { return newProfile(); }
 }
@@ -87,9 +98,9 @@ function awardBadge(profile, id, name) {
 
 function checkBadges(profile, rankIdx) {
   const r = profile.records;
-  if (r.totalIppon >= 10) awardBadge(profile, 'sword1', 'Huy hiệu Kiếm Lv1');
-  if (r.totalIppon >= 50) awardBadge(profile, 'sword2', 'Huy hiệu Kiếm Lv2');
-  if (r.totalIppon >= 150) awardBadge(profile, 'sword3', 'Huy hiệu Kiếm Lv3');
+  if (r.totalIppon >= 10) awardBadge(profile, 'sword1', 'Huy hiệu Kiếm cấp 1');
+  if (r.totalIppon >= 50) awardBadge(profile, 'sword2', 'Huy hiệu Kiếm cấp 2');
+  if (r.totalIppon >= 150) awardBadge(profile, 'sword3', 'Huy hiệu Kiếm cấp 3');
   if (profile.semeCount >= 100) awardBadge(profile, 'mind', 'Huy hiệu Tâm');
   if (rankIdx >= 9) awardBadge(profile, 'promotion', 'Huy hiệu Thăng cấp'); // lên 1 Dan
 }
@@ -217,7 +228,8 @@ function computeView(profile, pointsApi) {
     kamaeShare, kamaeTime: Object.assign({}, profile.kamaeTime),
     strikesPerMinute: minutes ? profile.totalStrikes / minutes : 0,
     advanceShare: moveTotal ? profile.moveFwdT / moveTotal : null,
-    matchesPlayed: profile.matchesPlayed
+    matchesPlayed: profile.matchesPlayed,
+    study: profile.study || newProfile().study
   };
 }
 

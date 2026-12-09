@@ -4,33 +4,31 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='6' fill='%23c0392b'/%3E%3Ctext x='16' y='22' font-size='17' text-anchor='middle' fill='%23fffdf6' font-family='sans-serif' font-weight='bold'%3E%E9%9D%A2%3C/text%3E%3C/svg%3E">
-<title>KENDO FIGHT v2 — Đấu kiếm Nhật 2D anime</title>
+<title>KENDO FIGHT — Đấu kiếm Nhật</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
-  <div id="rotate-hint">📱 Xoay ngang điện thoại để chơi <button id="btn-rotate-dismiss" aria-label="Ẩn gợi ý">✕</button></div>
+  <div id="rotate-hint">Xoay ngang điện thoại để chơi <button id="btn-rotate-dismiss" aria-label="Ẩn gợi ý">✕</button></div>
   <div id="stage">
     <canvas id="game" width="960" height="540"></canvas>
 
     <!-- HUD (§11: bố cục riêng — không pill + 2 vòng + thanh maai ngang như game gốc) -->
     <div id="hud">
       <div class="side-rail left">
-        <div class="sr-name"><span id="p1-name">Bạn</span> <span id="p1-rank" class="rank">9 Kyu</span></div>
-        <div class="sr-kamae" id="p1-kamae">CHUDAN 中段</div>
-        <div class="hanko-row"><span class="hanko" id="p1-c0"></span><span class="hanko" id="p1-c1"></span></div>
-        <div class="bar"><i id="p1-sta" class="sta"></i><label>体</label></div>
-        <div class="bar"><i id="p1-com" class="com"></i><label>勢</label></div>
-        <div class="bar"><i id="p1-sem" class="sem"></i><label>攻</label></div>
+        <div class="sr-head">
+          <div class="sr-name"><span id="p1-name">Bạn</span> <span id="p1-rank" class="rank">9 Kyu</span></div>
+          <div class="sr-kamae" id="p1-kamae">CHUDAN 中段</div>
+          <div class="hanko-row"><span class="hanko" id="p1-c0"></span><span class="hanko" id="p1-c1"></span></div>
+        </div>
       </div>
       <div id="clock-wrap"><div id="clock-seal"><span id="timer">3:00</span></div><div id="clock-sub"></div></div>
       <div class="side-rail right">
-        <div class="sr-name"><span id="p2-rank" class="rank">9 Kyu</span> <span id="p2-name">Black Dragon</span></div>
-        <div class="sr-kamae" id="p2-kamae">CHUDAN 中段</div>
-        <div class="hanko-row"><span class="hanko" id="p2-c0"></span><span class="hanko" id="p2-c1"></span></div>
-        <div class="bar"><i id="p2-sta" class="sta"></i><label>体</label></div>
-        <div class="bar"><i id="p2-com" class="com"></i><label>勢</label></div>
-        <div class="bar"><i id="p2-sem" class="sem"></i><label>攻</label></div>
+        <div class="sr-head">
+          <div class="sr-name"><span id="p2-rank" class="rank">9 Kyu</span> <span id="p2-name">Rồng Đen</span></div>
+          <div class="sr-kamae" id="p2-kamae">CHUDAN 中段</div>
+          <div class="hanko-row"><span class="hanko" id="p2-c0"></span><span class="hanko" id="p2-c1"></span></div>
+        </div>
       </div>
     </div>
 
@@ -47,28 +45,152 @@
 
     <div id="banner" class="hidden"><div id="banner-main"></div><div id="banner-sub"></div></div>
 
-    <!-- MENU -->
-    <div id="menu" class="overlay">
-      <div class="panel">
-        <h1 class="title">KENDO <span>FIGHT</span></h1>
-        <div class="subtitle">剣道 · Đấu kiếm Nhật</div>
-        <div class="menu-rank"><b id="menu-rank">9 Kyu</b> <span id="menu-wins"></span></div>
-        <div class="style-row"><span>Kiểu kiếm:</span>
+    <!-- MENU / SẢNH (A17): cảnh võ đường toàn màn, nhân vật khoe trang bị -->
+    <div id="menu" class="overlay lobby">
+      <div class="lobby-shell">
+        <header class="lobby-brand">
+          <div class="lobby-seal" aria-hidden="true">剣</div>
+          <div>
+            <h1 class="title">KENDO <span>FIGHT</span></h1>
+            <div class="subtitle">剣道 · Đấu kiếm Nhật</div>
+          </div>
+        </header>
+
+        <section class="lobby-player" aria-label="Thông tin người chơi">
+          <div class="lobby-player-main">
+            <div>
+              <div class="lobby-eyebrow">Kiếm sĩ</div>
+              <div class="lobby-player-name"><span id="lobby-name">Bạn</span><span id="lobby-club">Kendo Fight</span></div>
+            </div>
+            <div class="lobby-rank-badge"><b id="menu-rank">9 Kyu</b><span id="menu-wins"></span></div>
+          </div>
+          <div class="lobby-progress" aria-hidden="true"><i id="lobby-progress-fill"></i></div>
+          <div class="lobby-progress-label" id="lobby-progress-label"></div>
+        </section>
+
+        <section class="lobby-outfit" aria-label="Trang phục và phụ kiện đang trang bị">
+          <div class="lobby-outfit-head">
+            <div>
+              <div class="lobby-eyebrow">Đang khoe tại sảnh</div>
+              <h2>Trang bị</h2>
+            </div>
+            <button id="btn-wardrobe" class="lobby-wardrobe-btn">Tủ đồ</button>
+          </div>
+          <div class="lobby-sword" id="lobby-sword"></div>
+          <div class="lobby-outfit-list" id="lobby-outfit-list"></div>
+        </section>
+
+        <nav class="lobby-modes" aria-label="Tìm trận, đấu máy, hạng và bạn bè">
+          <div class="lobby-modes-head">
+            <div>
+              <div class="lobby-eyebrow">Sảnh thi đấu</div>
+              <h2>Chọn mục</h2>
+            </div>
+            <div class="lobby-rule">2 ippon thắng</div>
+          </div>
+          <div class="menu-btns hub-entries">
+            <button id="btn-find" class="menu-btn primary"><span>Tìm trận</span><small>Chọn chế độ đấu</small></button>
+            <button id="btn-mode-musashi" class="menu-btn machine-entry"><span>Đấu máy</span><small>Musashi · hai kiếm · 3 Dan</small></button>
+            <button id="btn-rank" class="menu-btn"><span>Hạng</span><small id="dock-rank-sub">Tiến độ lên hạng</small></button>
+            <button id="btn-friend" class="menu-btn"><span>Bạn bè</span><small>Đấu mạng sắp mở</small></button>
+          </div>
+          <div class="lobby-utility">
+            <button id="btn-study" class="menu-btn utility study-entry"><span>Học &amp; Thi</span><small>Sách · lên đai</small></button>
+            <button id="btn-profile" class="menu-btn utility">Hồ sơ</button>
+            <button id="btn-rules" class="menu-btn utility">Luật chơi</button>
+          </div>
+          <div class="menu-foot">Sanbon-shobu · Luật FIK 2023</div>
+        </nav>
+
+        <div class="key-strip"><span class="kbd">W</span><span class="kbd">S</span> di chuyển · <span class="kbd">J</span> Men · <span class="kbd">K</span> Kote · <span class="kbd">L</span> Do · <span class="kbd">U</span> Tsuki · <span class="kbd">Space</span> Đỡ · <span class="kbd">Shift</span> Seme · <span class="kbd">C</span> Đổi thế · <span class="kbd">H</span> Kiai · <span class="kbd">V</span> Đổi góc</div>
+        <div class="touch-strip">Kéo nút tròn trái để di chuyển · chạm nút để đánh</div>
+      </div>
+    </div>
+
+    <!-- A20: TRUNG TÂM HỌC & THI — tính năng cày cuốc/học tập trong game -->
+    <div id="study" class="overlay hidden">
+      <div class="study-shell" id="study-root" aria-label="Trung tâm học tập và thi lên đai"></div>
+    </div>
+
+    <!-- A21: TÌM TRẬN — trong này mới là các chế độ đấu -->
+    <div id="find" class="overlay hidden hub-overlay">
+      <div class="hub-shell" aria-label="Tìm trận">
+        <header class="hub-head">
+          <div class="hub-title"><div class="hub-seal" aria-hidden="true">対</div>
+            <div><div class="lobby-eyebrow">Thi đấu</div><h2>Tìm trận</h2></div>
+          </div>
+          <button id="btn-find-close" class="hub-close">Về sảnh</button>
+        </header>
+        <div class="find-layout">
+        <figure class="scene-figure find-figure"><canvas class="scene-cv" data-scene="find" width="360" height="480"></canvas><figcaption>Sẵn sàng — seme ép đường giữa</figcaption></figure>
+        <div class="find-main">
+        <div class="style-row find-style"><span>Kiểu kiếm</span>
           <button id="btn-style-ittou" class="style-btn active">一刀 Ittou</button>
           <button id="btn-style-nitou" class="style-btn">二刀 Nitou</button>
         </div>
-        <div class="menu-btns">
-          <button id="btn-mode-friendly" class="menu-btn primary">Friendly — leo hạng</button>
-          <button id="btn-mode-musashi" class="menu-btn">Đấu Musashi 二刀</button>
-          <button id="btn-team-3v3" class="menu-btn">Đội 3v3</button>
-          <button id="btn-team-5v5" class="menu-btn">Đội 5v5</button>
-          <button id="btn-mode-training" class="menu-btn">Tập luyện</button>
-          <button id="btn-mode-2p" class="menu-btn">2 người chơi</button>
-          <button id="btn-profile" class="menu-btn">Hồ sơ</button>
-          <button id="btn-wardrobe" class="menu-btn">Tủ đồ 👘</button>
-          <button id="btn-rules" class="menu-btn ghost">Luật chơi</button>
+        <div class="menu-btns find-modes">
+          <button id="btn-mode-friendly" class="menu-btn primary"><span>Đấu hạng</span><small>Leo hạng · đấu máy theo cấp</small></button>
+          <button id="btn-team-3v3" class="menu-btn"><span>Đội 3v3</span><small>Senpo → Taisho</small></button>
+          <button id="btn-team-5v5" class="menu-btn"><span>Đội 5v5</span><small>5 lượt đấu</small></button>
+          <button id="btn-mode-training" class="menu-btn"><span>Tập luyện</span><small>Không tính hạng</small></button>
+          <button id="btn-mode-2p" class="menu-btn"><span>2 người chơi</span><small>Cùng bàn phím · không tính hạng</small></button>
         </div>
-        <div class="menu-foot">Sanbon-shobu · 2 ippon thắng · Luật FIK 2023</div>
+        <p class="hub-note">Đấu hạng và đấu đội tính điểm lên hạng. Đấu máy ở sảnh cũng tính điểm. Tập luyện và 2 người chơi không tính hạng.</p>
+        </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- A21: HẠNG -->
+    <div id="rank" class="overlay hidden hub-overlay">
+      <div class="hub-shell" aria-label="Hạng">
+        <header class="hub-head">
+          <div class="hub-title"><div class="hub-seal" aria-hidden="true">位</div>
+            <div><div class="lobby-eyebrow">Tiến độ</div><h2>Hạng</h2></div>
+          </div>
+          <button id="btn-rank-close" class="hub-close">Về sảnh</button>
+        </header>
+        <div id="rank-root"></div>
+      </div>
+    </div>
+
+    <!-- A21: BẠN BÈ — khung sẵn, đấu mạng chưa mở -->
+    <div id="friend" class="overlay hidden hub-overlay">
+      <div class="hub-shell" aria-label="Bạn bè">
+        <header class="hub-head">
+          <div class="hub-title"><div class="hub-seal" aria-hidden="true">友</div>
+            <div><div class="lobby-eyebrow">Kết nối</div><h2>Bạn bè</h2></div>
+          </div>
+          <button id="btn-friend-close" class="hub-close">Về sảnh</button>
+        </header>
+        <div class="friend-status">
+          <b>Đấu mạng sắp mở</b>
+          <p>Hiện chưa kết bạn và chưa mời đấu qua mạng được. Khung bạn bè đã sẵn sàng, sẽ nối vào khi đấu mạng mở.</p>
+        </div>
+        <div class="hub-grid">
+          <section class="hub-card">
+            <h3>Danh sách bạn</h3>
+            <p class="hub-empty">Chưa có bạn nào.<br>Kết bạn bằng tên hoặc mã người chơi khi đấu mạng mở.</p>
+          </section>
+          <section class="hub-card">
+            <h3>Mời đấu</h3>
+            <label class="friend-invite-label" for="friend-invite-code">Mã mời của bạn</label>
+            <div class="friend-invite-row">
+              <input id="friend-invite-code" type="text" disabled placeholder="Hiện khi đấu mạng mở">
+              <button type="button" disabled>Sao chép</button>
+            </div>
+            <p>Khi mở, gửi mã hoặc đường dẫn mời để bạn bè vào cùng phòng — tối đa 10 người, đấu đội 3v3 và 5v5.</p>
+          </section>
+        </div>
+        <section class="hub-card">
+          <h3>Sẽ có khi đấu mạng mở</h3>
+          <ul class="hub-list">
+            <li>Kết bạn bằng tên hoặc mã người chơi, xem bạn đang rảnh hay đang trong trận</li>
+            <li>Mời bạn vào phòng đấu, tìm trận theo hạng</li>
+            <li>Trò chuyện đồng đội trong trận đội và hội quán</li>
+          </ul>
+          <button id="btn-friend-find" class="menu-btn primary friend-find-btn"><span>Đấu máy trong lúc chờ</span><small>Musashi · hai kiếm · 3 Dan</small></button>
+        </section>
       </div>
     </div>
 
@@ -83,13 +205,13 @@
           <p><b>Đòn hợp lệ (yuko-datotsu 有効打突):</b> chỉ 4 mục tiêu — <b>Men 面</b> (đầu), <b>Kote 小手</b> (cổ tay), <b>Do 胴</b> (hông), <b>Tsuki 突き</b> (đâm họng). Đòn phải đúng tầm, đúng tư thế, có kiai, và có zanshin (残心 — giữ thế sau đòn). Đánh đồng thời với đối thủ (<b>ai-uchi 相打ち</b>) thì không ai được điểm.</p>
           <p><b>Hansoku 反則 — jogai 場外:</b> bước hẳn ra ngoài biên sân = 1 lỗi. Lỗi lần 2 = đối thủ được 1 ippon.</p>
           <h3>Maai 間合い — khoảng cách (trung tâm của kiểu chơi)</h3>
-          <p><b>Toma 遠間</b> (xa): đánh không tới — đòn hụt (whiff) và bị hở, đối thủ sẽ trừng phạt. <b>Issoku-itto-no-maai 一足一刀の間合い</b> (một bước là tới): tầm đánh chuẩn. <b>Chika-ma 近間</b> (sát nhau, tsuba-zeriai 鍔ぜり合い): chỉ đòn nhanh và Tsuki hiệu quả. Ở <b>Jodan</b>, vùng Issoku hiển thị rộng hơn (katate-men tầm xa hơn).</p>
+          <p><b>Toma 遠間</b> (xa): đánh không tới — đòn hụt và bị hở, đối thủ sẽ trừng phạt. <b>Issoku-itto-no-maai 一足一刀の間合い</b> (một bước là tới): tầm đánh chuẩn. <b>Chika-ma 近間</b> (sát nhau, tsuba-zeriai 鍔ぜり合い): chỉ đòn nhanh và Tsuki hiệu quả. Ở <b>Jodan</b>, vùng Issoku hiển thị rộng hơn (katate-men tầm xa hơn).</p>
           <h3>Di chuyển (kiểu chơi mới — tiến/lùi là trục chính)</h3>
           <ul>
             <li><b>W / ↑ Tiến</b> · <b>S / ↓ Lùi</b> (dọc sân, đổi maai). <b>Nhấn đúp tiến = fumikomi 踏み込み</b> (lao tới, đòn tiếp theo xa hơn và nhanh hơn).</li>
             <li><b>A / D hoặc ← / → Đi vòng</b>: lệch ngang nhỏ, chỉ hiển thị, không đổi khoảng cách.</li>
             <li>Joystick (mobile): kéo lên/xuống = tiến/lùi, kéo ngang = đi vòng.</li>
-            <li><b>V / nút camera</b>: đổi góc Sau lưng → Góc nhìn thứ nhất → Góc ngang (chỉ chế độ 1 người; ở 2P, V là Parry của P1).</li>
+            <li><b>V / nút góc nhìn</b>: đổi góc Sau lưng → Góc nhìn thứ nhất → Góc ngang (chỉ chế độ 1 người; ở 2P, V là Đỡ của P1).</li>
           </ul>
           <h3>Các nút</h3>
           <ul>
@@ -97,21 +219,22 @@
             <li><b>Kote 小手 (K)</b>: đánh cổ tay. Nhanh, tầm gần, hay dùng mở đòn cho nidan-waza (đòn 2 nhịp).</li>
             <li><b>Do 胴 (L)</b>: đánh hông. Cần xoay hông, chậm hơn nhưng mạnh.</li>
             <li><b>Tsuki 突き (U)</b>: đâm họng. Chỉ hiệu quả ở tầm gần, rủi ro cao: bị đỡ thì hở to. <b>Ở Jodan, Tsuki bị khóa</b> (kiếm đang trên đầu).</li>
-            <li><b>Parry — Đỡ / Gạt (Space)</b>: đỡ đòn. Đỡ <b>đúng thời điểm</b> → gạt được kiếm đối thủ, mở <b>cửa sổ phản đòn 0.8 giây</b>: đòn phản (kaeshi 返し / suriage すり上げ) nhanh hơn và trúng sạch là ippon gần như chắc chắn. Ở Jodan, parry yếu hơn (cửa sổ ×0.6).</li>
-            <li><b>Seme 攻め (GIỮ Shift)</b>: <b>ÉP — nút quan trọng nhất.</b> Giữ để dồn khí thế: thanh Seme tăng, bào mòn thế thủ (Composure) của đối thủ. Khi thế thủ đối thủ về 0 → <b>Kuzushi 崩し</b> (mất thế) 1.5 giây: đòn tiếp theo trúng sạch là ippon. Seme tốn thể lực; giữ liên tục quá 2.5 giây thì chính mình lộ sơ hở (suki 隙). Theo luật thật, seme có 3 tầng: <b>ki o korosu</b> (diệt khí), <b>waza o korosu</b> (diệt kĩ), <b>ken o korosu</b> (diệt kiếm).</li>
-            <li><b>Feint — Đòn giả</b>: <b>giữ Seme + ấn Men / Kote / Do</b> = lay kiếm (lắc đầu kiếm) giả đánh vào mục tiêu đó. Không gây sát thương nhưng khiến đối thủ phản ứng sai (đỡ nhầm chỗ / lùi), lộ mục tiêu thật. Sau feint, đánh thật ngay (nidan-waza, ví dụ: giả Men → Kote thật) thì dễ ippon.</li>
+            <li><b>Đỡ / Gạt kiếm (Space)</b>: đỡ đòn. Đỡ <b>đúng thời điểm</b> → gạt được kiếm đối thủ, mở <b>cửa sổ phản đòn 0.8 giây</b>: đòn phản (kaeshi 返し / suriage すり上げ) nhanh hơn và trúng sạch là ippon gần như chắc chắn. Ở Jodan, đỡ yếu hơn (cửa sổ ×0.6).</li>
+            <li><b>Seme 攻め (GIỮ Shift)</b>: <b>ÉP — nút quan trọng nhất.</b> Giữ để dồn khí thế: khí thế tăng, bào mòn thế thủ (Composure) của đối thủ. Khi thế thủ đối thủ về 0 → <b>Kuzushi 崩し</b> (mất thế) 1.5 giây: đòn tiếp theo trúng sạch là ippon. Seme tốn thể lực; giữ liên tục quá 2.5 giây thì chính mình lộ sơ hở (suki 隙). Theo luật thật, seme có 3 tầng: <b>ki o korosu</b> (diệt khí), <b>waza o korosu</b> (diệt kĩ), <b>ken o korosu</b> (diệt kiếm).</li>
+            <li><b>Bài seme sâu</b>: <b>Shift + Space = Harai 払い</b> gạt kiếm đối thủ khỏi đường giữa rồi đánh ngay; <b>giữ Shift + tiến ở tầm gần = Osae 押さえ</b> ghim kiếm, ép đẩy lùi; <b>Shift + A/D = Maki 巻き</b> quấn kiếm bước chéo chiếm đường giữa. Kiếm ai lệch đường giữa thì người đó hở — nhìn góc kiếm là thấy. Bị ép quá, đối thủ buộc nâng kensen (hở Kote: <b>Hikibana-kote</b>), lùi bước, hoặc đỡ một mục tiêu (hở mục tiêu còn lại). Đỡ đúng nhịp muộn = <b>Uchi-otoshi 撃ち落とし</b> đánh rơi kiếm, phản đòn dài hơn. Đánh khi lùi ra từ áp sát = <b>Hiki-waza</b>.</li>
+            <li><b>Đòn giả</b>: <b>giữ Seme + ấn Men / Kote / Do</b> = lay kiếm (lắc đầu kiếm) giả đánh vào mục tiêu đó. Không gây sát thương nhưng khiến đối thủ phản ứng sai (đỡ nhầm chỗ / lùi), lộ mục tiêu thật. Sau đòn giả, đánh thật ngay (nidan-waza, ví dụ: giả Men → Kote thật) thì dễ ippon.</li>
             <li><b>Kamae 構え (C)</b>: đổi Chudan 中段 ↔ Jodan 上段. Jodan: katate-men tầm xa + nhanh hơn, nhưng Do chậm hơn, parry yếu hơn, men mình khó bị đánh còn kote/tsuki/do mình dễ bị đánh hơn. Ở Nitou, phím C không đổi thế (đã khóa trong trận).</li>
-            <li><b>Nitou 二刀 (2 kiếm)</b>: chọn ở menu trước trận, khóa trong trận. <b>Daito 大刀</b> (tay phải, ≤114 cm) đánh Men/Do 1 tay — nhanh hơn chút, cửa sổ PERFECT nhỏ hơn. <b>Shoto 小刀</b> (tay trái, ≤62 cm) đánh Kote/Tsuki — chỉ tầm gần (chika-ma), không điểm ở tsubazeriai, chỉ tính điểm khi vừa parry thành công hoặc đối thủ đang kuzushi. Parry mạnh hơn (cửa sổ phản đòn 1,2 giây), seme mạnh hơn, di chuyển chậm hơn chút. <b>Musashi 二刀</b> (3 Dan) là đối thủ nitou ở menu.</li>
+            <li><b>Nitou 二刀 (2 kiếm)</b>: chọn ở Tìm trận trước trận, khóa trong trận. <b>Daito 大刀</b> (tay phải, ≤114 cm) đánh Men/Do 1 tay — nhanh hơn chút, cửa sổ hoàn hảo nhỏ hơn. <b>Shoto 小刀</b> (tay trái, ≤62 cm) đánh Kote/Tsuki — chỉ tầm gần (chika-ma), không điểm ở tsubazeriai, chỉ tính điểm khi vừa đỡ thành công hoặc đối thủ đang kuzushi. Đỡ mạnh hơn (cửa sổ phản đòn 1,2 giây), seme mạnh hơn, di chuyển chậm hơn chút. <b>Musashi 二刀</b> (3 Dan) là đối thủ nitou ở nút <b>Đấu máy</b> ngoài sảnh.</li>
             <li><b>Kiai 気合 (H)</b>: hét — hồi nhanh một ít thế thủ, gây áp lực nhỏ lên đối thủ.</li>
-            <li><b>Kiếm (shinai)</b>: loại kiếm đổi tốc độ + độ chính xác — xem thẻ từng cây kiếm trong Tủ đồ. Carbon nhanh nhất nhưng khó căn PERFECT nhất; Dobari chậm nhất nhưng chính xác nhất.</li>
+            <li><b>Kiếm (shinai)</b>: loại kiếm đổi tốc độ + độ chính xác — xem thẻ từng cây kiếm trong Tủ đồ. Carbon nhanh nhất nhưng khó căn đòn hoàn hảo nhất; Dobari chậm nhất nhưng chính xác nhất.</li>
           </ul>
           <h3>Thời cơ đánh (Datotsu no kikai 打突の機会)</h3>
-          <p><b>Debana 出鼻:</b> đánh ngay khi đối thủ vừa khởi đòn = ippon đặc biệt. <b>Kaeshi 返し:</b> đỡ rồi phản đòn ngay. <b>Nidan-waza 二段技:</b> đòn giả rồi đòn thật (ví dụ: Kote → Men). Ba loại này đều tính là ippon <b>PERFECT</b>.</p>
+          <p><b>Debana 出鼻:</b> đánh ngay khi đối thủ vừa khởi đòn = ippon đặc biệt. <b>Kaeshi 返し:</b> đỡ rồi phản đòn ngay. <b>Nidan-waza 二段技:</b> đòn giả rồi đòn thật (ví dụ: Kote → Men). Ba loại này đều tính là ippon <b>hoàn hảo</b>.</p>
           <h3>Đấu đội (3v3 / 5v5)</h3>
-          <p>Thứ tự ra sân Senpo → … → Taisho; mỗi bout sanbon-shobu 3 phút, hòa bout thì không đội nào được điểm; hòa số bout → <b>daihyo-sen</b> (1 bout phụ, ippon trước thắng). Điểm cá nhân đấu đội tính riêng (xem Hồ sơ).</p>
+          <p>Thứ tự ra sân Senpo → … → Taisho; mỗi lượt đấu sanbon-shobu 3 phút, hòa lượt thì không đội nào được điểm; hòa số lượt → <b>daihyo-sen</b> (1 lượt phụ, ippon trước thắng). Điểm cá nhân đấu đội tính riêng (xem Hồ sơ).</p>
           <h3>Chế độ 2 người (2P local, chỉ bàn phím)</h3>
-          <p>P1 (xanh): A/D di chuyển · Shift Seme · F Men · G Kote · H Do · T Tsuki · V Parry · R Kamae · Y Kiai.<br>
-          P2 (đỏ): ←/→ di chuyển · L Seme · I Men · O Kote · P Do · U Tsuki · Enter Parry · K Kamae · J Kiai.</p>
+          <p>P1 (xanh): A/D di chuyển · Shift Seme · F Men · G Kote · H Do · T Tsuki · V Đỡ · R Kamae · Y Kiai.<br>
+          P2 (đỏ): ←/→ di chuyển · L Seme · I Men · O Kote · P Do · U Tsuki · Enter Đỡ · K Kamae · J Kiai.</p>
         </div>
         </div>
         <button id="btn-rules-close" class="menu-btn primary">Đóng</button>
@@ -122,6 +245,7 @@
     <div id="profile" class="overlay hidden">
       <div class="panel scroll">
         <div class="panel-body">
+        <figure class="scene-figure profile-figure"><canvas class="scene-cv" data-scene="profile" width="360" height="480"></canvas><figcaption>Chudan chuẩn</figcaption></figure>
         <h2>Hồ sơ — Thành tích &amp; Lối chơi</h2>
         <div class="rules-body">
           <h3>Thành tích</h3>
@@ -132,6 +256,8 @@
           <p>Chuỗi thắng: <span id="pf-streak"></span></p>
           <p>Huy hiệu: <span id="pf-badges"></span></p>
           <p id="pf-records"></p>
+          <h3>Học &amp; Thi lên đai</h3>
+          <p id="pf-study"></p>
           <h3>Lối chơi</h3>
           <div id="pf-strikes"></div>
           <p>Đòn kết liễu yêu thích: <b id="pf-finisher">—</b></p>
@@ -149,12 +275,13 @@
     <div id="wardrobe" class="overlay hidden">
       <div class="panel scroll wide">
         <div class="panel-body">
-        <h2>Tủ đồ</h2>
+        <h2>Phòng thay đồ</h2>
         <p class="menu-foot" style="margin-bottom:10px">Đồ chỉ đổi vẻ ngoài. Chỉ kiếm có chỉ số.</p>
         <div class="wd-preview">
-          <figure><canvas id="wd-cv-ots" width="480" height="270"></canvas><figcaption>Sau lưng</figcaption></figure>
-          <figure><canvas id="wd-cv-pov" width="480" height="270"></canvas><figcaption>Thứ nhất</figcaption></figure>
-          <figure><canvas id="wd-cv-side" width="480" height="270"></canvas><figcaption>Ngang</figcaption></figure>
+          <figure class="scene-figure wd-scene-figure"><canvas class="scene-cv" data-scene="changing" width="360" height="480"></canvas><figcaption>Thử đồ soi gương</figcaption></figure>
+          <figure><canvas id="wd-cv-ots" width="960" height="540"></canvas><figcaption>Sau lưng</figcaption></figure>
+          <figure><canvas id="wd-cv-pov" width="960" height="540"></canvas><figcaption>Thứ nhất</figcaption></figure>
+          <figure><canvas id="wd-cv-side" width="960" height="540"></canvas><figcaption>Ngang</figcaption></figure>
         </div>
         <div class="wd-name-row">
           <label>Tên <input id="wd-name" maxlength="12" value="Bạn"></label>
@@ -175,7 +302,7 @@
         <div id="over-stats" class="stats"></div>
         <div class="menu-btns">
           <button id="btn-rematch" class="menu-btn primary">Đấu lại</button>
-          <button id="btn-to-menu" class="menu-btn ghost">Về menu</button>
+          <button id="btn-to-menu" class="menu-btn ghost">Về sảnh</button>
         </div>
       </div>
     </div>
@@ -186,33 +313,49 @@
         <h2>Tạm dừng</h2>
         <div class="menu-btns">
           <button id="btn-resume" class="menu-btn primary">Tiếp tục</button>
-          <button id="btn-quit" class="menu-btn ghost">Bỏ trận — về menu</button>
+          <button id="btn-quit" class="menu-btn ghost">Bỏ trận — về sảnh</button>
         </div>
       </div>
     </div>
 
     <button id="btn-mute" title="Bật/tắt tiếng (M)">🔊</button>
+    <button id="btn-fullscreen" type="button" title="Toàn màn hình" aria-label="Bật toàn màn hình" aria-pressed="false">⛶</button>
     <button id="btn-pause" title="Tạm dừng (Esc)">II</button>
-    <button id="btn-camera" title="Đổi góc nhìn (V)">📷 <span id="view-label">Sau lưng</span></button>
-  </div>
+    <button id="btn-camera" title="Đổi góc nhìn (V)"><span id="view-label">Sau lưng</span></button>
 
-  <!-- TOUCH CONTROLS -->
-  <div id="controls">
-    <div class="ctl-group move">
-      <div id="joystick" title="Kéo lên/xuống: tiến/lùi · kéo ngang: đi vòng"><div id="joy-knob"></div><span class="joy-label">Move</span></div>
-    </div>
-    <div class="ctl-group strikes">
-      <button id="ctl-men" class="ctl-btn strike" data-act="men">Men<small>面 · J</small></button>
-      <button id="ctl-kote" class="ctl-btn strike" data-act="kote">Kote<small>小手 · K</small></button>
-      <button id="ctl-do" class="ctl-btn strike" data-act="do">Do<small>胴 · L</small></button>
-      <button id="ctl-tsuki" class="ctl-btn strike" data-act="tsuki">Tsuki<small>突き · U</small></button>
-    </div>
-    <div class="ctl-group special">
-      <button id="ctl-parry" class="ctl-btn parry" data-act="parry">Parry<small>Đỡ · Space</small></button>
-      <button id="ctl-seme" class="ctl-btn seme" data-act="seme">Seme<small>攻め · giữ Shift</small></button>
-      <button id="ctl-kamae" class="ctl-btn" data-act="kamae">Kamae<small>構え · C</small></button>
-      <button id="ctl-kiai" class="ctl-btn" data-act="kiai">Kiai<small>気合 · H</small></button>
-      <button id="ctl-camera" class="ctl-btn" data-act="camera">📷<small>Đổi góc · V</small></button>
+    <!-- CONTROLS — A11: nằm TRONG stage, đè lên sân ở sát dưới (Tiến
+         08/12 09:39 "màn hình game to ra, phím đặt trong màn hình").
+         Giữa dưới TRỐNG để tay + kiếm POV (giữa-dưới, A10d) không bị che:
+         WASD góc trái, cụm đòn + phụ xếp 2 hàng góc phải (phụ trên,
+         đòn dưới — như cụm cảm ứng phone). -->
+    <div id="controls">
+      <div class="ctl-group move">
+        <div id="joystick" title="Kéo lên/xuống: tiến/lùi · kéo ngang: đi vòng"><div id="joy-knob"></div><span class="joy-label">Di chuyển</span></div>
+        <!-- WASD keycap (chỉ desktop chuột — report §1.2: gợi ý phím là keycap,
+             cụm T ngược + Space rộng; Space = Parry đã có nút riêng nên cụm
+             này chỉ W/A/S/D di chuyển). Ẩn trên cảm ứng, joystick thay thế. -->
+        <div id="wasd" title="W/S tiến/lùi · A/D đi vòng">
+          <button id="wasd-fwd" class="kbd-key" data-move="fwd" title="Tiến (W)">W</button>
+          <button id="wasd-left" class="kbd-key" data-move="left" title="Đi vòng trái (A)">A</button>
+          <button id="wasd-back" class="kbd-key" data-move="back" title="Lùi (S)">S</button>
+          <button id="wasd-right" class="kbd-key" data-move="right" title="Đi vòng phải (D)">D</button>
+        </div>
+      </div>
+      <div class="ctl-right">
+        <div class="ctl-group special">
+          <button id="ctl-parry" class="ctl-btn parry" data-act="parry" title="Đỡ — Space">Đỡ<span class="key">Space</span></button>
+          <button id="ctl-seme" class="ctl-btn seme" data-act="seme" title="Ép — giữ Shift">Seme<span class="key">Shift</span></button>
+          <button id="ctl-kamae" class="ctl-btn" data-act="kamae" title="Đổi thế — C">Kamae<span class="key">C</span></button>
+          <button id="ctl-kiai" class="ctl-btn" data-act="kiai" title="Kiai — H">Kiai<span class="key">H</span></button>
+          <button id="ctl-camera" class="ctl-btn" data-act="camera" title="Đổi góc — V">Góc<span class="key">V</span></button>
+        </div>
+        <div class="ctl-group strikes">
+          <button id="ctl-men" class="ctl-btn strike" data-act="men" title="Men — J">Men<span class="key">J</span></button>
+          <button id="ctl-kote" class="ctl-btn strike" data-act="kote" title="Kote — K">Kote<span class="key">K</span></button>
+          <button id="ctl-do" class="ctl-btn strike" data-act="do" title="Do — L">Do<span class="key">L</span></button>
+          <button id="ctl-tsuki" class="ctl-btn strike" data-act="tsuki" title="Tsuki — U">Tsuki<span class="key">U</span></button>
+        </div>
+      </div>
     </div>
   </div>
   <div id="footer">KENDO FIGHT · Luật FIK 2023</div>
@@ -223,6 +366,7 @@
 <script src="profile.js"></script>
 <script src="items.js"></script>
 <script src="renderer.js"></script>
+<script src="study.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

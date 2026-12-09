@@ -119,7 +119,7 @@ const AudioSys = {
   toggleMute() {
     this.muted = !this.muted;
     localStorage.setItem('kf-muted', this.muted ? '1' : '0');
-    const b = $('btn-mute'); if (b) b.textContent = this.muted ? '🔇' : '🔊';
+    const b = $('btn-mute'); if (b) b.textContent = this.muted ? 'Tắt tiếng' : 'Tiếng';
     return this.muted;
   }
 };
@@ -163,20 +163,68 @@ renderer.load().then(() => {
   renderer.applyLoadout(G.loadout, KFI.resolveColors(G.loadout)); // A7: tô đồ đã trang bị
 });
 
-/* A8/A9: màn ngang điện thoại — nâng mặt đất trong canvas để chân nhân vật
-   không bị cụm nút cảm ứng (phủ dưới sân) che. Cùng breakpoint với media
-   query landscape trong style.css. lift tính bằng px canvas (canvas 960×540).
-   A9: lift 115 → 100 (nút phone nhỏ lại: 52px → 48px), P1 thu còn 0.71H
-   (renderer.compact) để vừa khung 390px: chân P1 đo live phải ở trên đỉnh
-   nút, đầu P2 vẫn thấy phía trên đầu P1 ở cự ly bắt đầu (d=260). */
-function updateMobileLift() {
+/* A18: canvas backing store co giãn theo đúng stage/viewport. Trước đây
+   canvas cố định 960×540 + object-fit:contain nên PC lệch 16:9 hoặc
+   ultrawide bị viền hai bên. DPR kẹp 1.5 và tổng pixel kẹp ~5,2 MP để
+   màn 2K/ultrawide nét mà không đốt GPU. lift vẫn là đơn vị logic
+   540px; renderer tự nhân theo chiều cao canvas thật. */
+function resizeCanvas() {
+  const stage = $('stage');
+  const rect = stage.getBoundingClientRect();
+  const cssW = Math.max(1, rect.width || window.innerWidth);
+  const cssH = Math.max(1, rect.height || window.innerHeight);
+  let scale = Math.min(window.devicePixelRatio || 1, 1.5);
+  const maxPixels = 5200000;
+  if (cssW * cssH * scale * scale > maxPixels) {
+    scale = Math.sqrt(maxPixels / (cssW * cssH));
+  }
+  const nextW = Math.max(1, Math.round(cssW * scale));
+  const nextH = Math.max(1, Math.round(cssH * scale));
+  if (canvas.width !== nextW || canvas.height !== nextH) {
+    canvas.width = nextW;
+    canvas.height = nextH;
+  }
   const compact = window.matchMedia('(orientation: landscape) and (max-height: 500px)').matches;
   renderer.compact = compact;
   renderer.lift = compact ? 100 : 0;
+  renderer.viewport = { cssW, cssH, scale };
 }
-updateMobileLift();
-window.addEventListener('resize', updateMobileLift);
-window.addEventListener('orientationchange', updateMobileLift);
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+window.addEventListener('orientationchange', resizeCanvas);
+if (window.ResizeObserver) new ResizeObserver(resizeCanvas).observe($('stage'));
+
+function syncFullscreenButton() {
+  const btn = $('btn-fullscreen');
+  if (!btn) return;
+  const active = !!document.fullscreenElement;
+  btn.textContent = active ? '⤢' : '⛶';
+  btn.title = active ? 'Thoát toàn màn hình' : 'Toàn màn hình';
+  btn.setAttribute('aria-label', active ? 'Thoát toàn màn hình' : 'Bật toàn màn hình');
+  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+}
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else {
+      const stage = $('stage');
+      try {
+        await stage.requestFullscreen({ navigationUI: 'hide' });
+      } catch (e) {
+        await stage.requestFullscreen();
+      }
+    }
+  } catch (e) {
+    /* Trình duyệt chặn fullscreen: game vẫn full viewport, không vỡ trận. */
+  }
+  syncFullscreenButton();
+  resizeCanvas();
+}
+document.addEventListener('fullscreenchange', () => {
+  syncFullscreenButton();
+  resizeCanvas();
+});
 
 /* ---------- Banner & HUD ---------- */
 function showBanner(main, sub, cls, dur) {
@@ -208,16 +256,24 @@ function updateHUD() {
     c1.textContent = P1.score > i ? (TECH_LETTER[G.ipponTypes.p1[i]] || '') : '';
     c2.textContent = P2.score > i ? (TECH_LETTER[G.ipponTypes.p2[i]] || '') : '';
   }
-  $('p1-sta').style.width = clamp(P1.stamina, 0, 100) + '%';
-  $('p2-sta').style.width = clamp(P2.stamina, 0, 100) + '%';
-  $('p1-com').style.width = clamp(P1.composure, 0, 100) + '%';
-  $('p2-com').style.width = clamp(P2.composure, 0, 100) + '%';
-  $('p1-sem').style.width = clamp(P1.semeGauge, 0, 100) + '%';
-  $('p2-sem').style.width = clamp(P2.semeGauge, 0, 100) + '%';
+  // A11: không còn thanh máu trên HUD (Tiến 08/12 09:38 "không có máu,
+  // tính bằng đòn, 2 đòn là thắng") — stamina / composure / semeGauge
+  // vẫn chạy bên trong match.js, chỉ không hiện thành thanh nữa.
   $('timer').textContent = G.matchMode === 'training' ? '∞' : fmtTime(match.time);
   $('timer').classList.toggle('encho', match.encho);
   $('clock-seal').classList.toggle('encho', match.encho);
-  $('clock-sub').textContent = match.encho ? 'ENCHO' : '';
+  // A16: đấu đội hiện tỉ số bout + vị trí ngay dưới đồng hồ (trước đây
+  // HUD đội giống hệt 1v1, không biết đội đang thắng mấy bout)
+  if (G.matchMode === 'team' && G.room) {
+    const wa = G.room.boutResults.filter(r => r === 'A').length;
+    const wb = G.room.boutResults.filter(r => r === 'B').length;
+    const bout = G.room.currentBout();
+    $('clock-sub').textContent = (match.encho ? 'ENCHO · ' : '') + 'ĐỘI ' + wa + '–' + wb + ' · ' + (bout ? bout.position.split(' ')[0] : '');
+    $('clock-sub').style.color = '#d4a017';
+  } else {
+    $('clock-sub').textContent = match.encho ? 'ENCHO' : '';
+    $('clock-sub').style.color = '';
+  }
   // Thước maai DỌC (§11): xa = trên, gần = dưới; vùng issoku rộng hơn khi P1 ở jodan
   const r = match.issokuRange(P1.kamae);
   $('maai-vtoma').style.flex = String(460 - r.max);
@@ -233,17 +289,95 @@ function updateHUD() {
   $('view-label').textContent = G.view === 'ots' ? 'Sau lưng' : (G.view === 'pov' ? 'Góc nhìn thứ nhất' : 'Góc ngang');
 }
 
+/* ---------- A17: Sảnh khoe trang bị ---------- */
+function lobbyShortName(slotLabel, item) {
+  if (!item) return 'Chưa đeo';
+  let name = item.name || '';
+  const short = {
+    'Zekken nền trắng chữ đen (chuẩn)': 'Trắng · chữ đen',
+    'Zekken nền chàm chữ trắng': 'Chàm · chữ trắng',
+    'Zekken nền đen chữ vàng': 'Đen · chữ vàng',
+    'Zekken nền vàng chữ đỏ': 'Vàng · chữ đỏ',
+    'Tenugui trắng hoa văn chàm': 'Trắng · chàm',
+  };
+  if (short[item.name]) return short[item.name];
+  const prefixes = [slotLabel + ' ', 'Keikogi ', 'Hakama ', 'Áo ', 'Quần ', 'Men-himo ', 'Men ', 'Kote ', 'Do ', 'Tare ', 'Zekken ', 'Tenugui '];
+  for (const prefix of prefixes) {
+    if (name.toLowerCase().startsWith(prefix.toLowerCase())) { name = name.slice(prefix.length); break; }
+  }
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+function renderLobby() {
+  const lo = G.loadout;
+  const rank = KFP.rankFromPoints(G.profile.points.total);
+  const sword = KFI.getSwordById(lo.style === 'nitou' ? (lo.daito || lo.sword) : lo.sword);
+  $('lobby-name').textContent = lo.playerName || 'Bạn';
+  $('lobby-club').textContent = lo.club || 'Kendo Fight';
+  $('menu-rank').textContent = rank.name;
+  $('menu-wins').textContent = G.profile.single.wins > 0 ? G.profile.single.wins + ' trận thắng' : 'Chưa có trận thắng';
+  $('lobby-progress-fill').style.width = (rank.pointsInTier) + '%';
+  $('lobby-progress-label').textContent = rank.pointsToNext === 0
+    ? 'Hạng cao nhất · ' + G.profile.points.total + ' điểm'
+    : rank.pointsInTier + '/100 điểm · còn ' + rank.pointsToNext + ' điểm lên ' + (KFP.RANK_LADDER[rank.index + 1] || 'hạng tiếp');
+  const dockRank = $('dock-rank-sub');
+  if (dockRank) dockRank.textContent = rank.pointsToNext === 0
+    ? rank.name + ' · hạng cao nhất'
+    : rank.name + ' · còn ' + rank.pointsToNext + ' điểm lên ' + (KFP.RANK_LADDER[rank.index + 1] || 'hạng tiếp');
+  $('lobby-sword').innerHTML = '<b>' + sword.name + '</b> <span>· ' +
+    (lo.style === 'nitou' ? 'Nitou + Shoto' : 'Ittou') + ' · Tốc ' + sword.speed + '/8 · Chính xác ' + sword.accuracy + '/8</span>';
+  const clothing = [
+    ['keikogi', 'Keikogi'], ['hakama', 'Hakama'], ['men', 'Men'], ['menHimo', 'Men-himo'],
+    ['kote', 'Kote'], ['do', 'Do'], ['tare', 'Tare']
+  ].map(([slot, label]) => {
+    const item = KFI.findClothing(slot, lo[slot]);
+    return { label, name: lobbyShortName(label, item), color: item ? item.color : '#8a7a5f' };
+  });
+  const accColors = {
+    'acc-tsuba-red': '#c22', 'acc-tsuba-brass': '#b08d3e', 'acc-tsuka-red': '#c22',
+    'acc-sakigawa-white': '#f2ede4', 'acc-tsuba-black': '#1c1c22',
+    'acc-tenugui-blue': '#2b3a8f', 'acc-tenugui-white': '#f2ede4',
+    'acc-himo-red': '#c22', 'acc-tenugui-red': '#c22',
+    'acc-zekken-std': '#f2ede4', 'acc-zekken-navy': '#2b3a8f',
+    'acc-zekken-black': '#16161d', 'acc-zekken-gold': '#b08d3e'
+  };
+  const accessories = [
+    ['sword', 'Ô kiếm'], ['men', 'Ô men'], ['zekken', 'Zekken']
+  ].map(([slot, label]) => {
+    const item = KFI.findAccessory(slot, lo.accessories && lo.accessories[slot]);
+    return { label, name: item ? lobbyShortName(label, item) : 'Chưa đeo', color: item ? (accColors[item.id] || '#d4a017') : 'rgba(255,253,246,.25)' };
+  });
+  $('lobby-outfit-list').innerHTML = clothing.concat(accessories).map(item =>
+    '<div class="lobby-chip" title="' + item.label + ': ' + item.name + '">' +
+    '<i class="sw" style="background:' + item.color + '"></i><div><b>' + item.label + '</b><span>' + item.name + '</span></div></div>'
+  ).join('');
+}
+
 /* ---------- Screens ---------- */
+/* A16: chip phím tắt phải đúng chế độ — 2P dùng phím khác hẳn
+   (P1: F/G/H/T/V/R/Y) nhưng trước đây chip vẫn hiện J/K/L/U của 1P. */
+function relabelChips() {
+  const two = G.matchMode === '2p';
+  const map = two
+    ? { 'ctl-men': 'F', 'ctl-kote': 'G', 'ctl-do': 'H', 'ctl-tsuki': 'T', 'ctl-parry': 'V', 'ctl-seme': 'Shift', 'ctl-kamae': 'R', 'ctl-kiai': 'Y', 'ctl-camera': '2P' }
+    : { 'ctl-men': 'J', 'ctl-kote': 'K', 'ctl-do': 'L', 'ctl-tsuki': 'U', 'ctl-parry': 'Space', 'ctl-seme': 'Shift', 'ctl-kamae': 'C', 'ctl-kiai': 'H', 'ctl-camera': 'V' };
+  for (const [id, k] of Object.entries(map)) {
+    const el = document.querySelector('#' + id + ' .key');
+    if (el) el.textContent = k;
+  }
+  document.body.classList.toggle('mode-2p', two);
+}
 function show(id) { $(id).classList.remove('hidden'); }
 function hide(id) { $(id).classList.add('hidden'); }
 function showMenu() {
+  document.body.classList.add('in-lobby');
   G.mode = 'menu'; G.paused = false; G.room = null; G.teamPending = []; G.teamLog = [];
   hideBanner();
-  ['rules', 'over', 'pause', 'profile', 'wardrobe'].forEach(hide);
+  ['rules', 'over', 'pause', 'profile', 'wardrobe', 'study', 'find', 'rank', 'friend'].forEach(hide);
   show('menu');
   setStyle(G.loadout.style || 'ittou'); // đồng bộ nút chọn kiểu kiếm
+  renderLobby();
   if (!match) {
-    match = KF.createMatch({ mode: 'friendly', rankIdx: 0, p1Sword: KFI.getEquippedSword(G.loadout) });
+    match = KF.createMatch({ mode: 'friendly', rankIdx: 0, p1Style: G.loadout.style, p1Sword: KFI.getEquippedSword(G.loadout) });
     match.resetPositions();
   }
   updateHUD();
@@ -281,7 +415,7 @@ function handleMatchEvent(ev) {
     case 'blocked': {
       const L = renderer.layout(G.view, match, G.strafe);
       const a = renderer.anchorFor(match, match[ev.fighter === 'p1' ? 'p1' : 'p2'].x, L, G.view);
-      G.bigText = { text: ev.type === 'tsuki' ? 'Tsuki blocked' : (KF.STRIKES[ev.type] ? KF.STRIKES[ev.type].name + ' — No point' : 'Blocking!'), sub: 'Blocking!', color: '#fffdf6' };
+      G.bigText = { text: 'Không điểm', sub: (KF.STRIKES[ev.type] ? KF.STRIKES[ev.type].name : 'Đòn') + ' bị đỡ', color: '#fffdf6' };
       G.bigTextT = 0.9;
       G.blockAt = { x: a.x, y: a.y - 20 };
       G.blockT = 0.9;
@@ -291,12 +425,18 @@ function handleMatchEvent(ev) {
       if (curMatchStats) curMatchStats.parryAttempts++;
       const L = renderer.layout(G.view, match, G.strafe);
       const a = renderer.anchorFor(match, match[ev.fighter === 'p1' ? 'p1' : 'p2'].x, L, G.view);
-      G.bigText = { text: 'Blocking!', sub: 'Parry — phản đòn ngay!', color: '#1f3a5f' };
+      G.bigText = { text: 'Đỡ được!', sub: 'Phản đòn ngay!', color: '#1f3a5f' };
       G.bigTextT = 0.9;
       G.blockAt = { x: a.x, y: a.y - 20 };
       G.blockT = 0.9;
       break;
     }
+    case 'nopoint':
+    case 'whiff':
+    case 'aiuchi':
+      // Chỉ giữ floater của sự kiện này; không để Blocking!/No point cũ chồng lên.
+      G.bigText = null; G.bigTextT = 0; G.blockAt = null; G.blockT = 0;
+      break;
     case 'locked':
       G.bigText = ev.reason === 'kamae-locked-nitou'
         ? { text: 'Nitou — khóa trong trận', sub: 'Đã chọn 2 kiếm, không đổi thế', color: '#c0392b' }
@@ -366,13 +506,13 @@ function onMatchEnd(ev) {
       fightSec: match.timeSec
     });
     const r = G.room.recordBoutResult(boutWinner);
-    G.teamLog.push('Bout ' + (G.room.boutResults.length) + ': ' +
+    G.teamLog.push('Lượt ' + (G.room.boutResults.length) + ': ' +
       (boutWinner === 'draw' ? 'Hòa' : 'Đội ' + boutWinner + ' thắng') +
       ' (' + ev.score[0] + '–' + ev.score[1] + ')');
     if (r.phase === 'done') {
       finishTeamMatch(r.winner);
     } else if (r.phase === 'daihyo') {
-      showBanner('DAIHO-SEN! 代表戦', 'Hòa số bout — 1 bout phụ quyết định!', 'red', 2000);
+      showBanner('DAIHO-SEN! 代表戦', 'Hòa số lượt — 1 lượt phụ quyết định!', 'red', 2000);
       setTimeout(() => startNextTeamBout(), 1600);
     } else {
       setTimeout(() => startNextTeamBout(), 1200);
@@ -413,7 +553,7 @@ function finishTeamMatch(teamWinner) {
   const over = $('over');
   $('over-title').textContent = teamWon ? 'ĐỘI BẠN THẮNG!' : 'ĐỘI BẠN THUA';
   $('over-title').style.color = teamWon ? '#a67c00' : '#c0392b';
-  $('over-sub').textContent = 'Tỉ số bout: ' + G.room.boutsWon.A + '–' + G.room.boutsWon.B +
+  $('over-sub').textContent = 'Tỉ số lượt đấu: ' + G.room.boutsWon.A + '–' + G.room.boutsWon.B +
     (G.room.daihyoWinner ? ' · Daihyo-sen: đội ' + G.room.daihyoWinner : '');
   $('over-stats').innerHTML = G.teamLog.map(s => '· ' + s).join('<br>') +
     '<br>Điểm hạng (đội): ' + (totalDelta >= 0 ? '+' : '') + totalDelta +
@@ -434,7 +574,7 @@ function showOver(ev, pointsRes, isTeamBout) {
     $('over-title').style.color = youWon ? '#a67c00' : '#c0392b';
     $('over-sub').textContent = ev.sub || '';
   }
-  let stats = 'Tỉ số: ' + ev.score[0] + ' — ' + ev.score[1] + '<br>';
+  let stats = (G.matchLabel ? '<b>' + G.matchLabel + '</b><br>' : '') + 'Tỉ số: ' + ev.score[0] + ' — ' + ev.score[1] + '<br>';
   if (ev.ipponLog.length) stats += 'Các ippon:<br>' + ev.ipponLog.map(s => '· ' + s).join('<br>');
   if (pointsRes) {
     stats += '<br>Điểm hạng: ' + (pointsRes.delta >= 0 ? '+' : '') + pointsRes.delta +
@@ -443,7 +583,7 @@ function showOver(ev, pointsRes, isTeamBout) {
   }
   if (isTeamBout) {
     stats += '<br><br>' + G.teamLog.map(s => '· ' + s).join('<br>') +
-      '<br><i>Bout tiếp theo bắt đầu sau giây lát…</i>';
+      '<br><i>Lượt đấu tiếp theo bắt đầu sau giây lát…</i>';
     $('btn-rematch').style.display = 'none';
   } else {
     $('btn-rematch').style.display = '';
@@ -460,6 +600,8 @@ function setStyle(style) {
   KFI.saveLoadout(G.loadout);
   $('btn-style-ittou').classList.toggle('active', style === 'ittou');
   $('btn-style-nitou').classList.toggle('active', style === 'nitou');
+  if (match && G.mode === 'menu') { match.p1.style = style; match.p1.kamae = style === 'nitou' ? 'nitou' : 'chudan'; }
+  if (document.getElementById('lobby-sword')) renderLobby();
 }
 function newMatch(mode, extra) {
   extra = extra || {};
@@ -480,11 +622,14 @@ function newMatch(mode, extra) {
 }
 
 function startMatch(mode, extra) {
+  document.body.classList.remove('in-lobby');
   G.matchMode = mode;
-  G.matchExtra = extra || null; // Đấu lại giữ nguyên trận đặc biệt (vd Musashi)
+  relabelChips();
+  G.matchExtra = extra || null; // Đấu lại giữ nguyên trận đặc biệt (vd Đấu máy)
+  G.matchLabel = extra && extra.label ? extra.label : null;
   G.room = null; G.teamPending = []; G.teamLog = [];
   newMatch(mode, extra);
-  hide('menu'); hide('over'); hide('pause'); hide('rules'); hide('profile'); hide('wardrobe');
+  hide('menu'); hide('over'); hide('pause'); hide('rules'); hide('profile'); hide('wardrobe'); hide('find'); hide('rank'); hide('friend');
   match.start();
   G.mode = 'match';
   G.view = 'ots';
@@ -493,10 +638,12 @@ function startMatch(mode, extra) {
 }
 
 function startTeam(size) {
+  document.body.classList.remove('in-lobby');
   G.matchMode = 'team';
+  relabelChips();
   G.room = KFR.createRoom({ size, teamA: ['Bạn'], teamB: null });
   G.teamPending = []; G.teamLog = [];
-  hide('menu'); hide('over'); hide('pause'); hide('rules'); hide('profile'); hide('wardrobe');
+  hide('menu'); hide('over'); hide('pause'); hide('rules'); hide('profile'); hide('wardrobe'); hide('find'); hide('rank'); hide('friend');
   G.mode = 'match';
   startNextTeamBout();
 }
@@ -522,9 +669,9 @@ function startNextTeamBout() {
       kamaeTime: { chudan: 0, jodan: 0, nitou: 0 }, moveFwdT: 0, moveBackT: 0, fightSec: 0
     });
     const r = room.recordBoutResult(winner);
-    G.teamLog.push('Bout ' + (room.boutResults.length) + ' (' + bout.position + ', ' + bout.a.name + ' vs ' + bout.b.name + '): ' +
+    G.teamLog.push('Lượt ' + (room.boutResults.length) + ' (' + bout.position + ', ' + bout.a.name + ' gặp ' + bout.b.name + '): ' +
       (winner === 'A' ? 'Đội bạn thắng' : 'Đội bạn thua') + (shut ? ' 2–0' : ''));
-    showBanner('Bout ' + room.boutResults.length, bout.a.name + ' vs ' + bout.b.name + ' — ' + (winner === 'A' ? 'Đội bạn thắng' : 'Đội bạn thua'), '', 1400);
+    showBanner('Lượt đấu ' + room.boutResults.length, bout.a.name + ' gặp ' + bout.b.name + ' — ' + (winner === 'A' ? 'Đội bạn thắng' : 'Đội bạn thua'), '', 1400);
     if (r.phase === 'done') { setTimeout(() => finishTeamMatch(r.winner), 1400); return; }
     if (r.phase === 'daihyo') { setTimeout(() => startNextTeamBout(), 1400); return; }
     setTimeout(() => startNextTeamBout(), 1400);
@@ -636,11 +783,18 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyS' || e.code === 'ArrowDown') input.back = true;
   if (e.code === 'KeyA' || e.code === 'ArrowLeft') input.strafeL = true;
   if (e.code === 'KeyD' || e.code === 'ArrowRight') input.strafeR = true;
+  // A31 seme sâu: Shift+đi vòng = Maki (quấn kiếm chiếm đường giữa)
+  if ((e.code === 'KeyA' || e.code === 'ArrowLeft') && (keys['ShiftLeft'] || keys['ShiftRight'])) match.doMaki(match.p1, -1);
+  if ((e.code === 'KeyD' || e.code === 'ArrowRight') && (keys['ShiftLeft'] || keys['ShiftRight'])) match.doMaki(match.p1, 1);
   if (e.code === 'KeyJ') match.doStrike(match.p1, 'men');
   if (e.code === 'KeyK') match.doStrike(match.p1, 'kote');
   if (e.code === 'KeyL') match.doStrike(match.p1, 'do');
   if (e.code === 'KeyU') match.doStrike(match.p1, 'tsuki');
-  if (e.code === 'Space') match.doParry(match.p1);
+  // A31: Shift+Space = Harai (gạt kiếm), Space thường = Đỡ
+  if (e.code === 'Space') {
+    if (keys['ShiftLeft'] || keys['ShiftRight']) match.doHarai(match.p1);
+    else match.doParry(match.p1);
+  }
   if (e.code === 'KeyC') match.doKamae(match.p1);
   if (e.code === 'KeyH') match.doKiai(match.p1);
 });
@@ -686,11 +840,30 @@ bindTap('ctl-men', () => match.doStrike(match.p1, 'men'));
 bindTap('ctl-kote', () => match.doStrike(match.p1, 'kote'));
 bindTap('ctl-do', () => match.doStrike(match.p1, 'do'));
 bindTap('ctl-tsuki', () => match.doStrike(match.p1, 'tsuki'));
-bindTap('ctl-parry', () => match.doParry(match.p1));
+bindTap('ctl-parry', () => { if (input.touchSeme) match.doHarai(match.p1); else match.doParry(match.p1); });
 bindHold('ctl-seme', () => { input.touchSeme = true; }, () => { input.touchSeme = false; });
 bindTap('ctl-kamae', () => match.doKamae(match.p1));
 bindTap('ctl-kiai', () => match.doKiai(match.p1));
 bindTap('ctl-camera', () => { if (G.matchMode !== '2p') cycleView(); });
+
+// WASD keycap (chỉ desktop chuột — report §1.2): bấm-giữ = phím tương ứng.
+// Nhấn W cũng gọi tryFwdFumikomi như phím W (nhấn đúp tiến = fumikomi).
+document.querySelectorAll('#wasd .kbd-key').forEach(btn => {
+  const mv = btn.dataset.move;
+  const down = () => {
+    if (mv === 'fwd') { input.fwd = true; tryFwdFumikomi(); }
+    else if (mv === 'back') input.back = true;
+    else if (mv === 'left') input.strafeL = true;
+    else if (mv === 'right') input.strafeR = true;
+  };
+  const up = () => {
+    if (mv === 'fwd') input.fwd = false;
+    else if (mv === 'back') input.back = false;
+    else if (mv === 'left') input.strafeL = false;
+    else if (mv === 'right') input.strafeR = false;
+  };
+  bindHold(btn.id, down, up);
+});
 
 // Joystick: kéo lên/xuống = tiến/lùi, kéo ngang = đi vòng
 (function () {
@@ -708,9 +881,21 @@ bindTap('ctl-camera', () => { if (G.matchMode !== '2p') cycleView(); });
     let dy = (e.clientY - cy) / (r.height / 2);
     const len = Math.hypot(dx, dy);
     if (len > 1) { dx /= len; dy /= len; }
+    // Dead zone 0.13 (report §2.3: 0.12–0.15) — dưới ngưỡng thì đứng yên,
+    // trên ngưỡng thì scale lại để hết tầm vẫn đạt 1.
+    const nlen = Math.hypot(dx, dy);
+    if (nlen < 0.13) { dx = 0; dy = 0; }
+    else { const s = (nlen - 0.13) / (1 - 0.13) / nlen; dx *= s; dy *= s; }
     input.joyMove = -dy;       // kéo lên = tiến
     input.joyStrafe = dx;      // kéo ngang = đi vòng
-    setKnob(dx * 26, dy * 26);
+    // A31: giữ Seme + hất nút tròn ngang = Maki
+    if (input.touchSeme && match && Math.abs(dx) > 0.85 && !input._makiLatch) {
+      input._makiLatch = true;
+      match.doMaki(match.p1, dx > 0 ? 1 : -1);
+    }
+    if (Math.abs(dx) < 0.4) input._makiLatch = false;
+    const travel = Math.max(16, r.width / 2 - knob.offsetWidth / 2);
+    setKnob(dx * travel, dy * travel);
     if (dy < -0.85) tryFwdFumikomi();
   }
   joy.addEventListener('pointerdown', e => {
@@ -733,15 +918,77 @@ bindTap('ctl-camera', () => { if (G.matchMode !== '2p') cycleView(); });
 
 /* ---------- Menu / overlay buttons ---------- */
 $('btn-mode-friendly').addEventListener('click', () => startMatch('friendly'));
-$('btn-mode-musashi').addEventListener('click', () => startMatch('friendly', {
-  p2Name: 'Musashi 二刀', p2Style: 'nitou', rankIdx: 4, p2RankLabel: '3 Dan'
-}));
+function startMachineMatch() {
+  startMatch('friendly', {
+    p2Name: 'Musashi 二刀', p2Style: 'nitou', rankIdx: 4, p2RankLabel: '3 Dan',
+    label: 'Đấu máy · Musashi hai kiếm · 3 Dan'
+  });
+}
+$('btn-mode-musashi').addEventListener('click', startMachineMatch);
 $('btn-style-ittou').addEventListener('click', () => setStyle('ittou'));
 $('btn-style-nitou').addEventListener('click', () => setStyle('nitou'));
 $('btn-mode-training').addEventListener('click', () => startMatch('training'));
 $('btn-mode-2p').addEventListener('click', () => startMatch('2p'));
 $('btn-team-3v3').addEventListener('click', () => startTeam(3));
 $('btn-team-5v5').addEventListener('click', () => startTeam(5));
+/* A21: dock sảnh = Tìm trận / Hạng / Bạn bè (Tiến 08/12 15:22).
+   Trong Tìm trận mới là các chế độ; Hạng hiện dữ liệu thật;
+   Bạn bè là khung sẵn, đấu mạng chưa mở nên nói thẳng trạng thái. */
+function openFind() { hide('menu'); hide('rank'); hide('friend'); show('find'); G.mode = 'find'; setStyle(G.loadout.style || 'ittou'); }
+function renderRank() {
+  const v = KFProf.computeView(G.profile, KFP);
+  const r = v.rank;
+  const next = KFP.RANK_LADDER[r.index + 1];
+  const badges = v.badges.length
+    ? v.badges.map(b => '<span class="badge">' + b.name + '</span>').join(' ')
+    : '<span class="dim">Chưa có huy hiệu — thắng trận, học và thi để nhận huy hiệu</span>';
+  const ladder = KFP.RANK_LADDER.map((name, i) =>
+    '<span class="rank-step' + (i === r.index ? ' current' : (i < r.index ? ' passed' : '')) + '">' + name + '</span>'
+  ).join('');
+  $('rank-root').innerHTML =
+    '<div class="hub-grid">' +
+      '<section class="hub-card rank-main">' +
+        '<figure class="scene-figure"><canvas class="scene-cv" data-scene="rank" width="360" height="480"></canvas>' +
+        '<figcaption>Tự tin — vung thử, kết thúc zanshin</figcaption></figure>' +
+        '<div class="lobby-eyebrow">Hạng hiện tại</div>' +
+        '<div class="rank-big">' + r.name + '</div>' +
+        '<div class="rank-shogo">' + (v.shogo ? 'Shogo: ' + v.shogo : 'Chưa có Shogo') + '</div>' +
+        '<div class="lobby-progress"><i style="width:' + r.pointsInTier + '%"></i></div>' +
+        '<p>' + (r.pointsToNext === 0
+          ? 'Hạng cao nhất · tổng ' + G.profile.points.total + ' điểm'
+          : r.pointsInTier + '/100 điểm · còn <b>' + r.pointsToNext + ' điểm</b> lên <b>' + next + '</b> · tổng ' + G.profile.points.total + ' điểm') + '</p>' +
+        '<div class="rank-ladder">' + ladder + '</div>' +
+      '</section>' +
+      '<section class="hub-card">' +
+        '<h3>Điểm và thành tích</h3>' +
+        '<ul class="hub-list">' +
+          '<li>Điểm đấu cá nhân: <b>' + (v.points.single || 0) + '</b> · ' + v.single.wins + ' thắng · ' + v.single.losses + ' thua · ' + v.single.draws + ' hòa</li>' +
+          '<li>Điểm đấu đội: <b>' + (v.points.team || 0) + '</b> · ' + v.team.wins + ' thắng · ' + v.team.losses + ' thua · ' + v.team.draws + ' hòa</li>' +
+          '<li>Điểm từ học tập: <b>' + (v.points.study || 0) + '</b></li>' +
+          '<li>Chuỗi thắng: hiện tại ' + v.streak.current + ' · dài nhất ' + v.streak.best + '</li>' +
+          '<li>Tổng ippon: ' + v.records.totalIppon + ' · ippon hoàn hảo: ' + v.records.perfectIppon + '</li>' +
+        '</ul>' +
+        '<h3>Huy hiệu</h3><p class="rank-badges">' + badges + '</p>' +
+      '</section>' +
+    '</div>' +
+    '<div class="hub-actions">' +
+      '<button id="btn-rank-study" class="menu-btn primary"><span>Học &amp; Thi</span><small>Sách · lên đai · cộng điểm hạng</small></button>' +
+      '<button id="btn-rank-profile" class="menu-btn"><span>Hồ sơ</span><small>Thành tích và lối chơi</small></button>' +
+      '<button id="btn-rank-find" class="menu-btn"><span>Tìm trận</span><small>Đấu để lên hạng</small></button>' +
+    '</div>';
+  $('btn-rank-study').addEventListener('click', () => { hide('rank'); show('study'); G.mode = 'study'; studyApi.open(); });
+  $('btn-rank-profile').addEventListener('click', () => { hide('rank'); renderProfile(); show('profile'); G.mode = 'profile'; });
+  $('btn-rank-find').addEventListener('click', openFind);
+}
+function openRank() { hide('menu'); hide('find'); hide('friend'); renderRank(); show('rank'); G.mode = 'rank'; }
+function openFriend() { hide('menu'); hide('find'); hide('rank'); show('friend'); G.mode = 'friend'; }
+$('btn-find').addEventListener('click', openFind);
+$('btn-rank').addEventListener('click', openRank);
+$('btn-friend').addEventListener('click', openFriend);
+$('btn-find-close').addEventListener('click', showMenu);
+$('btn-rank-close').addEventListener('click', showMenu);
+$('btn-friend-close').addEventListener('click', showMenu);
+$('btn-friend-find').addEventListener('click', startMachineMatch);
 $('btn-profile').addEventListener('click', () => { hide('menu'); renderProfile(); show('profile'); G.mode = 'profile'; });
 $('btn-profile-close').addEventListener('click', () => { hide('profile'); showMenu(); });
 $('btn-wardrobe').addEventListener('click', () => { hide('menu'); renderWardrobe(); show('wardrobe'); G.mode = 'wardrobe'; });
@@ -752,6 +999,25 @@ $('btn-wardrobe-close').addEventListener('click', () => {
 });
 $('btn-rules').addEventListener('click', () => { hide('menu'); show('rules'); G.mode = 'rules'; });
 $('btn-rules-close').addEventListener('click', () => { hide('rules'); if (G.mode === 'rules') showMenu(); });
+/* A20: Học & Thi — điểm thi đổ vào points.total (hạng/mở trang bị),
+   huy hiệu học tập vào cùng hồ sơ nhân vật. */
+const studyApi = window.KFStudy.init({
+  profile: () => G.profile,
+  save: () => KFProf.saveProfile(G.profile),
+  rank: () => KFP.rankFromPoints(G.profile.points.total),
+  playerName: () => G.loadout.playerName || 'Bạn',
+  addRankPoints: n => {
+    G.profile.points.study = (G.profile.points.study || 0) + n;
+    G.profile.points.total = Math.max(0, G.profile.points.total + n);
+    G.aiRankIdx = aiRankIdxFromProfile();
+  },
+  awardBadge: (id, name) => KFProf.awardBadge(G.profile, id, name),
+  refresh: () => { renderLobby(); updateHUD(); },
+  onExit: () => showMenu()
+});
+$('btn-study').addEventListener('click', () => {
+  hide('menu'); show('study'); G.mode = 'study'; studyApi.open();
+});
 $('btn-rotate-dismiss').addEventListener('click', () => { $('rotate-hint').style.display = 'none'; });
 $('btn-rematch').addEventListener('click', () => {
   hide('over');
@@ -762,9 +1028,11 @@ $('btn-to-menu').addEventListener('click', () => { hide('over'); showMenu(); });
 $('btn-resume').addEventListener('click', () => togglePause());
 $('btn-quit').addEventListener('click', () => { hide('pause'); showMenu(); });
 $('btn-mute').addEventListener('click', () => AudioSys.toggleMute());
+$('btn-fullscreen').addEventListener('click', toggleFullscreen);
+syncFullscreenButton();
 $('btn-pause').addEventListener('click', () => togglePause());
 $('btn-camera').addEventListener('click', () => { if (G.matchMode !== '2p') cycleView(); });
-$('btn-mute').textContent = AudioSys.muted ? '🔇' : '🔊';
+$('btn-mute').textContent = AudioSys.muted ? 'Tắt tiếng' : 'Tiếng';
 
 /* ---------- Màn Hồ sơ (DUY NHẤT 1 bảng chỉ số) ---------- */
 function pct(x) { return Math.round(x * 100) + '%'; }
@@ -782,13 +1050,20 @@ function renderProfile() {
     : r.pointsInTier + ' / 100 điểm — còn ' + r.pointsToNext + ' điểm lên ' + (KFP.RANK_LADDER[r.index + 1] || '');
   $('pf-single').textContent = v.single.wins + ' thắng · ' + v.single.losses + ' thua · ' + v.single.draws + ' hòa';
   $('pf-team').textContent = v.team.wins + ' thắng · ' + v.team.losses + ' thua · ' + v.team.draws + ' hòa' +
-    ' (bout: ' + v.team.boutsWon + ' thắng / ' + v.team.boutsLost + ' thua / ' + v.team.boutsDrawn + ' hòa)';
+    ' (lượt đấu: ' + v.team.boutsWon + ' thắng / ' + v.team.boutsLost + ' thua / ' + v.team.boutsDrawn + ' hòa)';
   $('pf-streak').textContent = 'Hiện tại: ' + v.streak.current + ' · Dài nhất: ' + v.streak.best;
   $('pf-badges').innerHTML = v.badges.length
     ? v.badges.map(b => '<span class="badge">' + b.name + '</span>').join(' ')
     : '<span class="dim">Chưa có huy hiệu</span>';
+  const stu = v.study || {};
+  $('pf-study').innerHTML =
+    'Điểm học: <b>' + (stu.studyPoints || 0) + '</b> · Cấp thi đã đỗ: <b>' +
+    Object.keys(stu.passed || {}).length + '/11</b> · Sách đã đọc: <b>' +
+    Object.keys(stu.bookRead || {}).length + '/29 trang</b><br>' +
+    'Câu luyện đúng: <b>' + (stu.practiceCorrect || 0) + '</b> · Chuỗi đúng tốt nhất: <b>' +
+    (stu.shinBest || 0) + '</b> · Điểm hạng từ học tập: <b>' + (G.profile.points.study || 0) + '</b>';
   $('pf-records').innerHTML =
-    'Tổng ippon: <b>' + v.records.totalIppon + '</b> · Ippon PERFECT: <b>' + v.records.perfectIppon + '</b><br>' +
+    'Tổng ippon: <b>' + v.records.totalIppon + '</b> · Ippon hoàn hảo: <b>' + v.records.perfectIppon + '</b><br>' +
     'Thắng trắng 2–0: <b>' + v.records.shutouts + '</b> · Thắng daihyo-sen: <b>' + v.records.daihyoWins + '</b>';
   const strikeNames = { men: 'Men 面', kote: 'Kote 小手', do: 'Do 胴', tsuki: 'Tsuki 突き', harai: 'Harai 払い' };
   $('pf-strikes').innerHTML = Object.keys(strikeNames).map(t =>
@@ -801,8 +1076,8 @@ function renderProfile() {
     return '<div class="pv-row"><span>' + strikeNames[t] + '</span><b>' + (w === null ? '—' : pct(w)) + '</b></div>';
   }).join('');
   $('pf-seme').innerHTML = 'Seme: ' + v.semeCount + ' · Kuzushi: ' + v.kuzushiCount +
-    ' · Feint: ' + v.feintCount + '<br>' +
-    'Parry: ' + v.parry.success +
+    ' · Đòn giả: ' + v.feintCount + '<br>' +
+    'Đỡ: ' + v.parry.success +
     (v.parry.attempts ? ' (' + pct(v.parry.rate) + ' / ' + v.parry.attempts + ')' : '') +
     ' · Phản đòn: ' + v.parry.counter;
   $('pf-kamae').innerHTML = barRow('Chudan 中段', v.kamaeShare.chudan) +
@@ -819,11 +1094,44 @@ function renderProfile() {
    syncLoadoutToServer (stub offline — làm ở giai đoạn online).
    Trang phục + phụ kiện chỉ đổi vẻ ngoài, KHÔNG chỉ số.
    Ngoại lệ duy nhất: kiếm có chỉ số (hiện trên thẻ từng cây). */
-const BADGE_NAMES = { sword1: 'Huy hiệu Kiếm Lv1', sword2: 'Huy hiệu Kiếm Lv2', sword3: 'Huy hiệu Kiếm Lv3' };
+const BADGE_NAMES = { sword1: 'Huy hiệu Kiếm cấp 1', sword2: 'Huy hiệu Kiếm cấp 2', sword3: 'Huy hiệu Kiếm cấp 3' };
 const CLOTHING_SLOTS = [
-  ['keikogi', 'Keikogi'], ['hakama', 'Hakama'], ['men', 'Men'], ['menHimo', 'Men-himo'],
+  ['keikogi', 'Áo keikogi'], ['hakama', 'Quần hakama'], ['men', 'Men'], ['menHimo', 'Men-himo'],
   ['kote', 'Kote'], ['do', 'Do'], ['tare', 'Tare']
 ];
+// Ô xem trước họa tiết thật của từng món (không chỉ ô màu): gradient
+// CSS mô phỏng đúng pattern renderer vẽ lên nhân vật.
+function patternCss(item) {
+  const d = item.design;
+  if (!d) return 'background:' + item.color;
+  const A = d.accent, A2 = d.accent2 || d.accent, B = d.base;
+  const layers = {
+    'sashiko': `repeating-linear-gradient(0deg, ${A} 0 2px, transparent 2px 9px)`,
+    'men-mesh': `repeating-linear-gradient(0deg, ${A} 0 2px, transparent 2px 8px)`,
+    'seigaiha': `radial-gradient(circle at 50% 115%, transparent 7px, ${A} 7px 10px, transparent 10px, transparent 15px, ${A} 15px 18px, transparent 18px) 0 0/34px 17px repeat`,
+    'men-pattern': `radial-gradient(circle at 50% 115%, transparent 5px, ${A} 5px 8px, transparent 8px) 0 0/24px 12px repeat`,
+    'stripes': `repeating-linear-gradient(90deg, ${A} 0 4px, transparent 4px 9px, ${A2} 9px 11px, transparent 11px 16px)`,
+    'check': `repeating-linear-gradient(90deg, ${A} 0 5px, transparent 5px 19px), repeating-linear-gradient(0deg, ${A} 0 5px, transparent 5px 19px)`,
+    'sakura': `radial-gradient(circle, ${A2} 0 2px, ${A} 2px 6px, transparent 7px) 0 0/30px 24px repeat, radial-gradient(circle, ${A} 0 5px, transparent 6px) 15px 12px/30px 24px repeat`,
+    'cloud': `radial-gradient(circle, transparent 5px, ${A} 5px 8px, transparent 8px, transparent 12px, ${A} 12px 15px, transparent 15px) 0 0/38px 26px repeat`,
+    'woodgrain': `repeating-linear-gradient(0deg, ${A} 0 2px, transparent 2px 7px, ${A2} 7px 9px, transparent 9px 13px)`,
+    'pleats': `repeating-linear-gradient(90deg, ${A} 0 3px, transparent 3px 13px, ${A2} 13px 15px, transparent 15px 20px)`,
+    'pleats-hem': `linear-gradient(0deg, ${A} 0 5px, transparent 5px), repeating-linear-gradient(90deg, ${A2} 0 4px, transparent 4px 13px, #6a6a78 13px 15px, transparent 15px 20px)`,
+    'trim': `linear-gradient(0deg, ${A} 0 7px, transparent 7px), linear-gradient(180deg, ${A} 0 7px, transparent 7px)`,
+    'trim-hem': `linear-gradient(0deg, ${A} 0 8px, transparent 8px, transparent 12px, ${A} 12px 15px, transparent 15px), repeating-linear-gradient(90deg, ${A2} 0 3px, transparent 3px 18px)`,
+    'trim-edge': `linear-gradient(0deg, ${A} 0 8px, transparent 8px), linear-gradient(180deg, ${A} 0 6px, transparent 6px)`,
+    'tare-trim': `linear-gradient(0deg, ${A} 0 6px, transparent 6px), linear-gradient(90deg, ${A} 0 5px, transparent 5px, transparent calc(100% - 5px), ${A} calc(100% - 5px))`,
+    'embroidery': `repeating-linear-gradient(45deg, ${A} 0 2px, transparent 2px 11px), repeating-linear-gradient(-45deg, ${A} 0 2px, transparent 2px 11px)`,
+    'engraved': `repeating-linear-gradient(45deg, ${A} 0 2px, transparent 2px 11px), repeating-linear-gradient(-45deg, ${A} 0 2px, transparent 2px 11px)`,
+    'stitched': `repeating-linear-gradient(45deg, ${A} 0 2px, transparent 2px 10px), repeating-linear-gradient(-45deg, ${A} 0 1px, transparent 1px 10px)`,
+    'shine': `linear-gradient(115deg, transparent 38%, ${A} 50%, transparent 63%)`,
+    'leather-shine': `linear-gradient(115deg, transparent 36%, ${A} 50%, transparent 64%)`,
+    'underwear-top': `linear-gradient(180deg, ${A} 0 7px, transparent 7px), repeating-linear-gradient(0deg, ${A2} 0 1px, transparent 1px 7px)`,
+    'underwear-bottom': `linear-gradient(0deg, ${A} 0 8px, transparent 8px), repeating-linear-gradient(0deg, ${A2} 0 1px, transparent 1px 7px)`
+  };
+  const layer = layers[d.pattern];
+  return 'background:' + (layer ? layer + ',' : '') + B;
+}
 const ACC_SLOTS = [['sword', 'Ô kiếm'], ['men', 'Ô men'], ['zekken', 'Ô thẻ tên']];
 function profileForUnlock() {
   return {
@@ -843,7 +1151,7 @@ function unlockLabel(item) {
 function lockReasonText(reason) {
   if (reason === 'locked-rank') return 'Chưa đủ hạng để trang bị.';
   if (reason === 'locked-badge') return 'Chưa có huy hiệu cần thiết.';
-  if (reason === 'locked-paid') return 'Món trả phí — sắp bán qua Xsolla Web Shop.';
+  if (reason === 'locked-paid') return 'Món trả phí — sắp bán qua cửa hàng Xsolla.';
   return 'Không trang bị được.';
 }
 function findWardrobeItem(kind, slot, id) {
@@ -897,18 +1205,20 @@ function renderWardrobe() {
     return '<button class="wd-item' + (eq ? ' equipped' : '') + (unlocked ? '' : ' locked') +
       '" data-kind="sword" data-id="' + s.id + '">' + s.name + ' ' + s.kanji +
       ' <span class="wd-stat">Tốc ' + s.speed + '/8 · Chính xác ' + s.accuracy + '/8</span>' +
-      (eq ? ' ✓' : '') + (unlocked ? '' : ' <span class="wd-lock">🔒 ' + unlockLabel(s) + '</span>') + '</button>';
+      (eq ? ' ✓' : '') + (unlocked ? '' : ' <span class="wd-lock">Khóa · ' + unlockLabel(s) + '</span>') + '</button>';
   }).join('');
-  html += '</div><p class="wd-note">Tốc độ = hệ số thời gian vung · Chính xác = hệ số cửa sổ PERFECT. Nitou: daito dùng cây đã trang bị, shoto cố định 0,85×/0,85×.</p></div>';
+  html += '</div><p class="wd-note">Tốc độ = hệ số thời gian vung · Chính xác = hệ số cửa sổ hoàn hảo. Nitou: daito dùng cây đã trang bị, shoto cố định 0,85×/0,85×.</p></div>';
   for (const [slot, label] of CLOTHING_SLOTS) {
     html += '<div class="wd-sec"><h3>' + label + '</h3><div class="wd-row">';
     html += KFI.CLOTHING[slot].map(c => {
       const unlocked = KFI.isUnlocked(c, prof);
       const eq = lo[slot] === c.id;
-      return '<button class="wd-item' + (eq ? ' equipped' : '') + (unlocked ? '' : ' locked') +
+      const desc = c.desc ? '<small>' + c.material + ' — ' + c.desc + '</small>' : '';
+      return '<button class="wd-item wd-cloth' + (eq ? ' equipped' : '') + (unlocked ? '' : ' locked') +
         '" data-kind="clothing" data-slot="' + slot + '" data-id="' + c.id + '">' +
-        '<span class="sw" style="background:' + c.color + '"></span>' + c.name +
-        (eq ? ' ✓' : '') + (unlocked ? '' : ' <span class="wd-lock">🔒 ' + unlockLabel(c) + '</span>') + '</button>';
+        '<span class="wd-prev" style="' + patternCss(c) + '"></span>' +
+        '<span class="wd-cloth-text"><b>' + c.name + (eq ? ' ✓' : '') + '</b>' + desc +
+        (unlocked ? '' : '<span class="wd-lock">Khóa · ' + unlockLabel(c) + '</span>') + '</span></button>';
     }).join('');
     html += '</div></div>';
   }
@@ -919,14 +1229,14 @@ function renderWardrobe() {
       const eq = lo.accessories[slot] === a.id;
       return '<button class="wd-item' + (eq ? ' equipped' : '') + (unlocked ? '' : ' locked') +
         '" data-kind="accessory" data-slot="' + slot + '" data-id="' + a.id + '">' + a.name +
-        (eq ? ' ✓' : '') + (unlocked ? '' : ' <span class="wd-lock">🔒 ' + unlockLabel(a) + '</span>') + '</button>';
+        (eq ? ' ✓' : '') + (unlocked ? '' : ' <span class="wd-lock">Khóa · ' + unlockLabel(a) + '</span>') + '</button>';
     }).join('');
     if (lo.accessories[slot]) {
       html += '<button class="wd-item" data-kind="accessory" data-slot="' + slot + '" data-id="">Tháo</button>';
     }
     html += '</div></div>';
   }
-  html += '<p class="wd-note">Tối đa 3 phụ kiện, mỗi ô 1 món. Trang phục + phụ kiện chỉ đổi vẻ ngoài, không chỉ số.</p>';
+  html += '<p class="wd-note">Mỗi món là đồ thật có kiểu dáng/họa tiết/chất liệu riêng. Áo và quần phối tự do độc lập. Không mặc áo/quần: nhân vật mặc đồ lót trong kín đáo, giáp bogu (men/kote/do/tare) mặc ngoài như thường. Tối đa 3 phụ kiện, mỗi ô 1 món. Trang phục + phụ kiện chỉ đổi vẻ ngoài, không chỉ số.</p>';
   $('wd-body').innerHTML = html;
   $('wd-status').textContent = '';
   renderWardrobePreviews();
@@ -952,6 +1262,7 @@ $('wd-body').addEventListener('click', (e) => {
   KFI.saveLoadout(G.loadout);
   KFI.syncLoadoutToServer(G.loadout); // stub offline — để sẵn cho online
   renderer.applyLoadout(G.loadout, KFI.resolveColors(G.loadout));
+  renderLobby();
   if (kind === 'sword') G.loadoutDirty = true; // trận menu tạo lại với kiếm mới
   renderWardrobe();
 });
@@ -962,6 +1273,7 @@ function saveWardrobeName() {
   G.loadout.playerName = name; G.loadout.club = club;
   KFI.saveLoadout(G.loadout);
   renderer.applyLoadout(G.loadout, KFI.resolveColors(G.loadout));
+  renderLobby();
   renderWardrobePreviews();
 }
 $('wd-name').addEventListener('change', saveWardrobeName);
@@ -970,6 +1282,7 @@ $('wd-club').addEventListener('change', saveWardrobeName);
 /* ---------- Main loop ---------- */
 let lastT = 0;
 let hudTick = 0;
+let lobbyT = 0;
 function loop(t) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (t - lastT) / 1000 || 0.016);
@@ -979,14 +1292,21 @@ function loop(t) {
     if (match.phase === 'ippon' && G.view !== 'side') G.view = 'side';
     if (match.phase === 'over') { /* over screen do match_end xử lý */ }
   }
+  lobbyT += dt;
   if (G.bigTextT > 0) G.bigTextT -= dt;
   if (G.blockT > 0) G.blockT -= dt;
-  if (match && rendererReady && (G.mode === 'match' || G.mode === 'menu' || G.mode === 'over')) {
+  const sceneOfMode = { menu: 'lobby', wardrobe: 'changing', rank: 'rank',
+    profile: 'profile', study: 'study', find: 'find', rules: 'lobby', friend: 'lobby' };
+  if (rendererReady && sceneOfMode[G.mode]) {
+    // A36: moi giao dien 1 dang rieng (sanh = bo 14 dong tac cho).
+    renderer.drawLobby(lobbyT, G.loadout.style, sceneOfMode[G.mode]);
+    drawSceneFigures();
+  } else if (match && rendererReady && (G.mode === 'match' || G.mode === 'over')) {
     const fx = {
       strafe: G.strafe,
       bigText: G.bigTextT > 0 ? G.bigText : null,
       blockAt: G.blockT > 0 ? G.blockAt : null,
-      replayLabel: (match.phase === 'ippon' && G.lastIpponLabel) ? 'Replay · ' + G.lastIpponLabel : null
+      replayLabel: (match.phase === 'ippon' && G.lastIpponLabel) ? 'Xem lại · ' + G.lastIpponLabel : null
     };
     renderer.draw(match.phase === 'ippon' ? 'side' : G.view, match, fx);
   }
@@ -1001,5 +1321,22 @@ showMenu();
 updateHUD();
 requestAnimationFrame(loop);
 
+/* A36: khung nhân vật trong panel — mỗi canvas .scene-cv vẽ dáng của
+   giao diện nó thuộc về, dùng chung art đã tô màu với renderer chính
+   (đổi đồ thấy ngay). Chỉ vẽ canvas đang hiện, cách 1 frame. */
+const sceneForks = new WeakMap();
+let sceneFrame = 0;
+function drawSceneFigures() {
+  if ((++sceneFrame % 2) !== 0) return;
+  document.querySelectorAll('canvas.scene-cv').forEach(cv => {
+    if (!cv.getClientRects().length) return;
+    let fork = sceneForks.get(cv);
+    if (!fork) { fork = renderer.fork(cv); sceneForks.set(cv, fork); }
+    fork.loadoutColors = renderer.loadoutColors;
+    fork.drawSceneFigure(lobbyT, G.loadout.style, cv.dataset.scene || 'profile');
+  });
+}
+
 /* Debug hook cho A5/A6 (không ảnh hưởng game): */
-window.KFDebug = { get match() { return match; }, G, renderer };
+window.KFDebug = { get match() { return match; }, G, renderer,
+  get lobbyT() { return lobbyT; }, set lobbyT(v) { lobbyT = v; } };
